@@ -97,16 +97,21 @@ export interface ViewFrame {
   /** 视图外形包围盒（视图坐标） */
   width: number;
   depth: number;
+  /**
+   * 标注缩放：尺寸线间距、箭头、文字等标注元素的大小倍数，默认 1。
+   * 屏幕上放大查看时取 1/放大倍数，标注在屏幕上保持原大小
+   */
+  u?: number;
 }
 
 export function toPaper(f: ViewFrame, p: Point): Point {
   return { x: f.ox + p.x * f.k, y: f.oy - p.y * f.k };
 }
 
-function arrow(svg: SvgBuilder, tip: Point, dx: number, dy: number) {
+function arrow(svg: SvgBuilder, tip: Point, dx: number, dy: number, u = 1) {
   // dx, dy：箭头指向的单位方向
-  const L = 1.8;
-  const W = 0.4;
+  const L = 1.8 * u;
+  const W = 0.4 * u;
   const bx = tip.x - dx * L;
   const by = tip.y - dy * L;
   svg.path(
@@ -165,8 +170,9 @@ export function segsCross([a, b]: Segment, [c, d]: Segment): boolean {
 const PAD = 0.6;
 
 /** 框（四周留 PAD 空隙）与已占用区域冲突的程度：压字记 10，压线记 1 */
-export function collision(q: Box, obs: Obstacles): number {
-  const g = { l: q.l - PAD, r: q.r + PAD, t: q.t - PAD, b: q.b + PAD };
+export function collision(q: Box, obs: Obstacles, u = 1): number {
+  const pad = PAD * u;
+  const g = { l: q.l - pad, r: q.r + pad, t: q.t - pad, b: q.b + pad };
   let n = 0;
   for (const p of obs.boxes) if (g.l < p.r && g.r > p.l && g.t < p.b && g.b > p.t) n += 10;
   for (const s of obs.segs) if (segHitsBox(s, q)) n += 1;
@@ -182,13 +188,16 @@ interface DimGeometry {
   segs: Segment[];
 }
 
-const EXT = 1.5;
-const GAP = 1;
+const EXT0 = 1.5;
+const GAP0 = 1;
 
 function dimGeometry(f: ViewFrame, d: PlacedDim): DimGeometry {
   const a = toPaper(f, d.p1);
   const b = toPaper(f, d.p2);
-  const off = DIM_GAP + d.tier * DIM_STEP;
+  const u = f.u ?? 1;
+  const off = (DIM_GAP + d.tier * DIM_STEP) * u;
+  const GAP = GAP0 * u;
+  const EXT = EXT0 * u;
   if (d.axis === 'x') {
     const y = d.side === 'above' ? f.oy - f.depth * f.k - off : f.oy + off;
     const dir = d.side === 'above' ? -1 : 1;
@@ -236,19 +245,20 @@ export function drawDim(
   const g = dimGeometry(f, d);
   for (const [p, q] of g.segs) svg.line(p.x, p.y, q.x, q.y, 't');
   const text = d.text ?? formatMm(dimValue(d));
-  const tw = textWidth(text, 3);
-  const fits = g.hi - g.lo >= tw + 1;
+  const u = f.u ?? 1;
+  const tw = textWidth(text, 3 * u);
+  const fits = g.hi - g.lo >= tw + u;
   const along = [
     ...(fits ? [(g.lo + g.hi) / 2] : []),
-    g.hi + 1.5 + tw / 2,
-    g.lo - 1.5 - tw / 2,
-    g.hi + 1.5 + tw * 1.5 + 1,
-    g.lo - 1.5 - tw * 1.5 - 1,
+    g.hi + 1.5 * u + tw / 2,
+    g.lo - 1.5 * u - tw / 2,
+    g.hi + 2.5 * u + tw * 1.5,
+    g.lo - 2.5 * u - tw * 1.5,
   ];
   const at = g.at;
-  // x 轴：线上方基线 at-0.8，线下方基线 at+3.2；y 轴竖排文字：线左侧 at-0.8，线右侧 at+3.2
+  // x 轴：线上方基线 at-0.8，线下方基线 at+3.2；y 轴竖排文字：线左侧 at-0.8，线右侧 at+3.2（再乘 u）
   const boxOf = (c: number, inner: boolean): Box => {
-    const [n0, n1] = inner ? [at + 0.5, at + 4] : [at - 3.8, at - 0.3];
+    const [n0, n1] = inner ? [at + 0.5 * u, at + 4 * u] : [at - 3.8 * u, at - 0.3 * u];
     return d.axis === 'x'
       ? { l: c - tw / 2, r: c + tw / 2, t: n0, b: n1 }
       : { l: n0, r: n1, t: c - tw / 2, b: c + tw / 2 };
@@ -257,7 +267,7 @@ export function drawDim(
   for (const inner of [false, true]) {
     for (const c of along) {
       const q = boxOf(c, inner);
-      const n = collision(q, obs);
+      const n = collision(q, obs, u);
       if (!best || n < best.n) best = { c, inner, q, n };
       if (n === 0) break;
     }
@@ -268,16 +278,15 @@ export function drawDim(
     inner: false,
     q: boxOf(along[0] ?? 0, false),
   };
-  const base = inner ? at + 3.2 : at - 0.8;
+  const base = inner ? at + 3.2 * u : at - 0.8 * u;
   if (d.axis === 'x') svg.text(c, base, text, 'tx', 'middle');
   else svg.text(base, c, text, 'tx', 'middle', -90);
-  // 箭头
   if (d.axis === 'x') {
-    arrow(svg, { x: g.lo, y: at }, -1, 0);
-    arrow(svg, { x: g.hi, y: at }, 1, 0);
+    arrow(svg, { x: g.lo, y: at }, -1, 0, u);
+    arrow(svg, { x: g.hi, y: at }, 1, 0, u);
   } else {
-    arrow(svg, { x: at, y: g.lo }, 0, -1);
-    arrow(svg, { x: at, y: g.hi }, 0, 1);
+    arrow(svg, { x: at, y: g.lo }, 0, -1, u);
+    arrow(svg, { x: at, y: g.hi }, 0, 1, u);
   }
   return q;
 }
@@ -289,6 +298,7 @@ export function drawLeader(
   elbow: Point,
   text: string,
   width: number,
+  u = 1,
 ) {
   const toRight = elbow.x >= anchor.x;
   const end = { x: elbow.x + (toRight ? width : -width), y: elbow.y };
@@ -296,6 +306,6 @@ export function drawLeader(
   svg.line(elbow.x, elbow.y, end.x, end.y, 't');
   // 起点画小箭头指向特征轮廓（不用圆点，免得看成孔）
   const len = Math.hypot(anchor.x - elbow.x, anchor.y - elbow.y) || 1;
-  arrow(svg, anchor, (anchor.x - elbow.x) / len, (anchor.y - elbow.y) / len);
-  svg.text(toRight ? elbow.x + 0.5 : end.x + 0.5, elbow.y - 0.8, text, 'tx', 'start');
+  arrow(svg, anchor, (anchor.x - elbow.x) / len, (anchor.y - elbow.y) / len, u);
+  svg.text(toRight ? elbow.x + 0.5 * u : end.x + 0.5 * u, elbow.y - 0.8 * u, text, 'tx', 'start');
 }

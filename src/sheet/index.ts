@@ -3,7 +3,7 @@ import { fmt, type Path, toSvgD, transformPath } from '../geometry/path';
 import { profileInset, profilePath, profileText } from '../geometry/profile';
 import type { Board } from '../model/document';
 import type { EdgeProfile, Side, TitleBlock } from '../model/types';
-import { buildPlan, drawPlan, type PlanView } from '../views/plan';
+import { buildPlan, drawPlan, type PlanFace, type PlanView } from '../views/plan';
 import { esc, SHEET_STYLE, SvgBuilder, textWidth } from './svg';
 
 export const PAPER: Record<TitleBlock['paper'], { width: number; height: number }> = {
@@ -21,8 +21,16 @@ const TITLE_H = 28;
 const BAND_H = 34;
 const VIEW_GAP = 6;
 
+/** 自定义尺寸的吸附点：图纸坐标与对应的板面坐标 */
+export interface SnapPoint {
+  face: PlanFace;
+  paper: { x: number; y: number };
+  board: { x: number; y: number };
+}
+
 export interface SheetResult {
   svg: string;
+  snaps: SnapPoint[];
   /** 平面视图比例 1:scale */
   scale: number;
   paper: { width: number; height: number };
@@ -159,7 +167,12 @@ function drawTitleBlock(svg: SvgBuilder, doc: Board, x: number, y: number, scale
   cell(3, 3, 'mm');
 }
 
-export function renderSheet(doc: Board): SheetResult {
+/**
+ * annotationScale：视图内标注（线宽、文字、箭头、尺寸线间距）的大小倍数。
+ * 导出用默认 1；屏幕放大查看时传 1/放大倍数，使标注在屏幕上保持原大小
+ */
+export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
+  const u = Math.min(1, Math.max(0.05, annotationScale));
   const paper = PAPER[doc.title.paper];
   const inner = {
     x: MARGIN,
@@ -177,6 +190,7 @@ export function renderSheet(doc: Board): SheetResult {
   const boxes = views.map((v) => viewBox(v, k));
 
   const svg = new SvgBuilder();
+  const snaps: SnapPoint[] = [];
   svg.rect(inner.x, inner.y, inner.w, inner.h, 'fr');
 
   const totalW =
@@ -193,13 +207,26 @@ export function renderSheet(doc: Board): SheetResult {
     const b = boxes[i] as Box;
     const bx = arrangement === 'row' ? cx : area.x + (area.w - b.w) / 2;
     const by = arrangement === 'row' ? cy + (totalH - b.h) / 2 : cy;
-    drawPlan(svg, v, {
+    const vs = new SvgBuilder();
+    drawPlan(vs, v, {
       ox: bx + v.margin.left,
       oy: by + v.margin.above + v.depth * k,
       k,
       width: v.width,
       depth: v.depth,
+      u,
     });
+    svg.group(vs, `class="v" style="--u:${fmt(u)}"`);
+    const ox = bx + v.margin.left;
+    const oy = by + v.margin.above + v.depth * k;
+    for (const p of v.snaps) {
+      snaps.push({
+        face: v.face,
+        paper: { x: ox + p.x * k, y: oy - p.y * k },
+        // 反面视图左右镜像，换回板面坐标
+        board: { x: v.face === 'bottom' ? v.width - p.x : p.x, y: p.y },
+      });
+    }
     if (arrangement === 'row') cx += b.w + VIEW_GAP;
     else cy += b.h + VIEW_GAP;
   });
@@ -220,5 +247,5 @@ export function renderSheet(doc: Board): SheetResult {
     `<style>${SHEET_STYLE}</style>${defs}` +
     `<rect x="0" y="0" width="${paper.width}" height="${paper.height}" fill="#fff"/>` +
     `${svg.toString()}</svg>`;
-  return { svg: out, scale, paper };
+  return { svg: out, snaps, scale, paper };
 }

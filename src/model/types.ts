@@ -60,12 +60,15 @@ export interface FeatureBase<K extends string, P> {
 }
 
 /** 手动标注 */
+/** 用户在图上点两点添加的尺寸；坐标为板面坐标，view 为添加时所在的视图 */
 export interface ManualDimension {
   id: string;
   view: 'top' | 'bottom' | 'section';
   from: { x: Mm; y: Mm };
   to: { x: Mm; y: Mm };
   offset: Mm;
+  /** 水平（x）或竖直（y）；未设时取两点相差较大的方向 */
+  axis?: 'x' | 'y';
   text?: string;
 }
 

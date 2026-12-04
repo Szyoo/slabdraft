@@ -50,7 +50,7 @@ import {
 } from '../geometry/path';
 import { profileInset } from '../geometry/profile';
 import type { Board } from '../model/document';
-import type { Side } from '../model/types';
+import type { ManualDimension, Side } from '../model/types';
 import { SvgBuilder, textWidth } from '../sheet/svg';
 
 export type PlanFace = 'top' | 'bottom';
@@ -84,8 +84,16 @@ export interface PlanView {
   features: DrawnFeature[];
   dims: PlacedDim[];
   callouts: Callout[];
+  /** 自定义尺寸可吸附的点（视图坐标） */
+  snaps: Point[];
   /** 视图四周需要预留的图纸空间（毫米） */
   margin: Record<DimSide, number>;
+}
+
+/** 自定义尺寸的方向：未指定时取两点相差较大的方向 */
+export function manualAxis(md: ManualDimension): 'x' | 'y' {
+  if (md.axis) return md.axis;
+  return Math.abs(md.to.x - md.from.x) >= Math.abs(md.to.y - md.from.y) ? 'x' : 'y';
 }
 
 /** 桌沿开口在板边处的宽度 */
@@ -385,6 +393,66 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     }
   }
 
+  // 用户添加的尺寸
+  for (const md of doc.dimensions ?? []) {
+    if (md.view !== face) continue;
+    const p1 = toView(md.from);
+    const p2 = toView(md.to);
+    const axis = manualAxis(md);
+    const side: DimSide =
+      axis === 'x'
+        ? (p1.y + p2.y) / 2 >= D / 2
+          ? 'above'
+          : 'below'
+        : (p1.x + p2.x) / 2 <= W / 2
+          ? 'left'
+          : 'right';
+    dims.push({ axis, p1, p2, side, text: md.text || undefined, chain: `manual-${md.id}` });
+  }
+
+  // 自定义尺寸可吸附的点：外形与特征轮廓的端点、孔心
+  const snaps: Point[] = [];
+  const addPts = (p: Path) => {
+    for (const s of p) if (s.k !== 'Z') snaps.push(s.p);
+  };
+  addPts(transformPath(outlinePath(doc), m));
+  for (const df of features) {
+    const edge = edgeOf(df.feature);
+    const half = edgeOpening(df.feature) / 2;
+    for (const inst of df.instances) {
+      addPts(inst.shape);
+      if (df.feature.kind === 'hole') snaps.push(inst.origin);
+      // 桌沿开口在板边上的两个角点（轮廓本身伸出板边一点，端点不在板上）
+      if (edge) {
+        const o = inst.origin;
+        const along = edge === 'front' || edge === 'back';
+        for (const s of [-1, 1]) {
+          snaps.push(along ? { x: o.x + s * half, y: o.y } : { x: o.x, y: o.y + s * half });
+        }
+      }
+      for (const e of inst.extras) {
+        if (e.kind !== 'hole') continue;
+        const ps = e.path.flatMap((s) => (s.k === 'Z' ? [] : [s.p]));
+        const xs = ps.map((p) => p.x);
+        const ys = ps.map((p) => p.y);
+        snaps.push({
+          x: (Math.min(...xs) + Math.max(...xs)) / 2,
+          y: (Math.min(...ys) + Math.max(...ys)) / 2,
+        });
+      }
+    }
+  }
+
+  // 只保留板范围内的点并去重
+  const seenSnap = new Set<string>();
+  const snapsIn = snaps.filter((p) => {
+    if (p.x < -0.01 || p.x > W + 0.01 || p.y < -0.01 || p.y > D + 0.01) return false;
+    const key = `${formatMm(p.x)},${formatMm(p.y)}`;
+    if (seenSnap.has(key)) return false;
+    seenSnap.add(key);
+    return true;
+  });
+
   const placed = placeDims(dims);
   const band = (side: DimSide) => {
     const n = tierCount(placed, side);
@@ -400,6 +468,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     insetLines: insetLines(doc, face).map((p) => transformPath(p, m)),
     features,
     dims: placed,
+    snaps: snapsIn,
     callouts,
     margin: {
       above: Math.max(band('above'), calloutPad),
@@ -414,6 +483,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
 export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   const paper: Affine = { a: frame.k, b: 0, c: 0, d: -frame.k, e: frame.ox, f: frame.oy };
   const d = (p: Path) => toSvgD(transformPath(p, paper));
+  const u = frame.u ?? 1;
   const clipId = `clip-${view.face}`;
   const outlineD = d(view.outline);
   svg.raw(`<clipPath id="${clipId}"><path d="${outlineD}"/></clipPath>`);
@@ -453,7 +523,7 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   // 圆孔中心线
   for (const df of view.features) {
     if (df.feature.kind !== 'hole') continue;
-    const r = (df.feature.params.diameter / 2) * frame.k + 1.5;
+    const r = (df.feature.params.diameter / 2) * frame.k + 1.5 * u;
     for (const inst of df.instances) {
       const c = { x: frame.ox + inst.origin.x * frame.k, y: frame.oy - inst.origin.y * frame.k };
       svg.line(c.x - r, c.y, c.x + r, c.y, 'c');
@@ -499,16 +569,21 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   // 候选拐点：横向、竖向距离由近及远组合，四个斜向
   const offsets: Array<[number, number]> = [];
   for (const hx of [4, 7, 11, 16, 22, 30]) {
-    for (const vy of [4, 6, 9, 12, 16, 21, 27, 34]) offsets.push([hx, vy]);
+    for (const vy of [4, 6, 9, 12, 16, 21, 27, 34]) offsets.push([hx * u, vy * u]);
   }
   offsets.sort((p, q) => p[0] + p[1] - (q[0] + q[1]));
 
   for (const c of view.callouts) {
     const a = { x: frame.ox + c.anchor.x * frame.k, y: frame.oy - c.anchor.y * frame.k };
-    const w = textWidth(c.text, 3) + 1;
+    const w = textWidth(c.text, 3 * u) + u;
     const boxAt = (e: Point, dx: number): Box => {
       const x2 = e.x + dx * w;
-      return { l: Math.min(e.x, x2) - 0.3, r: Math.max(e.x, x2) + 0.3, t: e.y - 3.8, b: e.y - 0.2 };
+      return {
+        l: Math.min(e.x, x2) - 0.3 * u,
+        r: Math.max(e.x, x2) + 0.3 * u,
+        t: e.y - 3.8 * u,
+        b: e.y - 0.2 * u,
+      };
     };
     // 找既不压字压线、引出线又不穿过文字、且不出界的位置；找不到时取冲突最少的
     let best: { elbow: Point; dx: number; n: number } | null = null;
@@ -526,7 +601,7 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
         // 引出斜线每穿过一条线记 1，尽量少穿线
         const crossings = obs.segs.filter((sg) => segsCross([a, elbow], sg)).length;
         const n =
-          collision(q, obs) +
+          collision(q, obs, u) +
           crossings +
           (leaderHits([a, elbow]) ? 5 : 0) +
           (leaderHits([elbow, end]) ? 5 : 0);
@@ -534,12 +609,12 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
         if (n === 0) break search;
       }
     }
-    const chosen = best ?? { elbow: { x: a.x + c.dir * 5, y: a.y - 5 }, dx: c.dir };
+    const chosen = best ?? { elbow: { x: a.x + c.dir * 5 * u, y: a.y - 5 * u }, dx: c.dir };
     const q = boxAt(chosen.elbow, chosen.dx);
     obs.boxes.push(q);
     const end = { x: chosen.elbow.x + chosen.dx * w, y: chosen.elbow.y };
     obs.segs.push([a, chosen.elbow], [chosen.elbow, end]);
-    drawLeader(svg, a, chosen.elbow, c.text, w);
+    drawLeader(svg, a, chosen.elbow, c.text, w, u);
   }
 
   const bottom = frame.oy + view.margin.below - 3;

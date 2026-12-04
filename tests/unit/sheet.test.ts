@@ -195,3 +195,33 @@ describe('项目文件', () => {
     expect(() => parseProject('{"version":99}')).toThrow('版本');
   });
 });
+
+describe('自定义尺寸', () => {
+  it('按视图加入尺寸，反面镜像，并提供吸附点', () => {
+    const doc = createBoard();
+    doc.dimensions = [
+      { id: 'm1', view: 'top', from: { x: 0, y: 700 }, to: { x: 300, y: 650 }, offset: 0 },
+      {
+        id: 'm2',
+        view: 'bottom',
+        from: { x: 100, y: 0 },
+        to: { x: 100, y: 200 },
+        offset: 0,
+        text: 'A',
+      },
+    ];
+    const top = buildPlan(doc, 'top');
+    const m1 = top.dims.find((d) => d.chain === 'manual-m1');
+    expect(m1).toMatchObject({ axis: 'x', side: 'above' });
+    expect(top.dims.some((d) => d.chain === 'manual-m2')).toBe(false);
+    const bottom = buildPlan(doc, 'bottom');
+    const m2 = bottom.dims.find((d) => d.chain === 'manual-m2');
+    // 反面视图左右镜像：板面 x=100 在视图 x=1300，靠右
+    expect(m2).toMatchObject({ axis: 'y', side: 'right', text: 'A' });
+    expect(m2?.p1.x).toBe(1300);
+    const sheet = renderSheet(doc);
+    expect(sheet.snaps.some((s) => s.face === 'bottom' && s.board.x === 0 && s.board.y === 0)).toBe(
+      true,
+    );
+  });
+});

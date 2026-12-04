@@ -17,6 +17,14 @@ export const SHEET_STYLE = `
 .sd .tx{font-size:3px}
 .sd .ts{font-size:2.5px}
 .sd .tl{font-size:4px;font-weight:600}
+.sd .v .o{stroke-width:calc(.5px*var(--u))}
+.sd .v .f{stroke-width:calc(.35px*var(--u))}
+.sd .v .h{stroke-width:calc(.25px*var(--u));stroke-dasharray:calc(2.4px*var(--u)) calc(1.2px*var(--u))}
+.sd .v .p{stroke-width:calc(.3px*var(--u));stroke-dasharray:calc(3px*var(--u)) calc(.6px*var(--u)) calc(.5px*var(--u)) calc(.6px*var(--u)) calc(.5px*var(--u)) calc(.6px*var(--u))}
+.sd .v .c{stroke-width:calc(.18px*var(--u));stroke-dasharray:calc(6px*var(--u)) calc(1.2px*var(--u)) calc(1px*var(--u)) calc(1.2px*var(--u))}
+.sd .v .t{stroke-width:calc(.18px*var(--u))}
+.sd .v .tx{font-size:calc(3px*var(--u))}
+.sd .v .tl{font-size:calc(4px*var(--u))}
 `;
 
 export function esc(s: string): string {

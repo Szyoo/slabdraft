@@ -1,15 +1,31 @@
 <script lang="ts">
 import { Editor } from '../editor/store.svelte';
 import { baseName, exportJson, exportPdf, exportPng, exportSvg, parseProject } from '../export';
+import { newId } from '../features';
 import { renderSheet } from '../sheet';
 import BoardTabs from './BoardTabs.svelte';
+import DimensionPanel from './panels/DimensionPanel.svelte';
 import FeaturePanel from './panels/FeaturePanel.svelte';
 import ShapePanel from './panels/ShapePanel.svelte';
 import TitlePanel from './panels/TitlePanel.svelte';
 import SheetViewer from './SheetViewer.svelte';
 
 const editor = new Editor();
-const sheet = $derived(renderSheet(editor.board));
+// 屏幕放大查看时标注按 1/放大倍数 重新生成，使文字、箭头在屏幕上保持原大小；
+// 缩放停下后再重新生成，避免捏合过程中频繁重排
+let zoom = $state(1);
+let measuring = $state(false);
+let settledZoom = $state(1);
+$effect(() => {
+  const z = zoom;
+  const t = setTimeout(() => {
+    settledZoom = z;
+  }, 150);
+  return () => clearTimeout(t);
+});
+const sheet = $derived(renderSheet(editor.board, 1 / Math.max(1, settledZoom)));
+/** 导出用标准大小的标注 */
+const exportSheet = () => renderSheet(editor.board);
 let message = $state<{ kind: 'error' | 'info'; text: string } | null>(null);
 let busy = $state(false);
 let fileInput: HTMLInputElement;
@@ -108,9 +124,13 @@ async function pdfAll() {
     <button
       class="btn"
       disabled={busy}
-      onclick={() => run(() => exportPng(sheet.svg, sheet.paper, name))}>PNG</button
+      onclick={() =>
+        run(() => {
+          const s = exportSheet();
+          return exportPng(s.svg, s.paper, name);
+        })}>PNG</button
     >
-    <button class="btn" onclick={() => exportSvg(sheet.svg, name)}>SVG</button>
+    <button class="btn" onclick={() => exportSvg(exportSheet().svg, name)}>SVG</button>
   </header>
 
   {#if message}
@@ -132,10 +152,23 @@ async function pdfAll() {
       <BoardTabs {editor} />
       <ShapePanel bind:doc={editor.board} />
       <FeaturePanel bind:doc={editor.board} bind:selected={editor.selectedFeature} />
+      <DimensionPanel bind:doc={editor.board} bind:measuring />
       <TitlePanel bind:doc={editor.board} />
     </aside>
     <main class="order-first min-h-0 flex-1 md:order-none">
-      <SheetViewer svg={sheet.svg} />
+      <SheetViewer
+        svg={sheet.svg}
+        paper={sheet.paper}
+        snaps={sheet.snaps}
+        bind:zoom
+        bind:measuring
+        onmeasure={(a, b) => {
+          editor.board.dimensions = [
+            ...editor.board.dimensions,
+            { id: newId(), view: a.face, from: a.board, to: b.board, offset: 0 },
+          ];
+        }}
+      />
     </main>
   </div>
 </div>
