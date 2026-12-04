@@ -13,6 +13,7 @@ import {
   translation,
 } from '../geometry/path';
 import type { Mm, Placement, Side } from '../model/types';
+import { defaultLiftFrame, liftFrameLayout } from './liftFrame';
 import { EDGE_CAPABLE, type Feature, type FeatureKind } from './types';
 
 /** 桌沿特征向板外多切出的余量，保证板边被完全切断 */
@@ -77,11 +78,9 @@ function baseOrigin(f: Feature, size: Size): Point {
 /** 阵列展开后每个实例的参考点 */
 export function instanceOrigins(f: Feature, size: Size): Point[] {
   const base = baseOrigin(f, size);
-  if (f.kind === 'leg' && f.params.layout === 'corners') {
-    // 按定位点向四角对称：左前、右前、右后、左后
-    const x2 = size.width - base.x;
-    const y2 = size.depth - base.y;
-    return [base, { x: x2, y: base.y }, { x: x2, y: y2 }, { x: base.x, y: y2 }];
+  if (f.kind === 'liftFrame') {
+    const l = liftFrameLayout(f.params, size);
+    return [{ x: size.width / 2, y: l.columnY }];
   }
   const a = f.array;
   if (!a) return [base];
@@ -150,12 +149,9 @@ export function localShape(f: Feature): Path {
       return trapezoid(f.params.width1, f.params.width2, -f.params.height / 2, f.params.height / 2);
     case 'channel':
       return roundedRect(f.params.length, f.params.width, 0);
-    case 'leg':
-      return f.params.shape === 'round'
-        ? circle(f.params.sizeX / 2)
-        : roundedRect(f.params.sizeX, f.params.sizeY, 0);
+    case 'liftFrame':
     case 'dovetail':
-      // 燕尾槽按跨度单独生成，见 dovetailInstance
+      // 按各自布局单独生成，见 featureInstances
       return [];
   }
 }
@@ -163,7 +159,7 @@ export function localShape(f: Feature): Path {
 export function rotationOf(f: Feature): number {
   const edge = edgeOf(f);
   if (edge) return EDGE_ROTATION[edge];
-  if (f.kind === 'dovetail' || f.kind === 'leg' || f.kind === 'hole') return 0;
+  if (f.kind === 'dovetail' || f.kind === 'liftFrame' || f.kind === 'hole') return 0;
   return f.placement.rotation;
 }
 
@@ -190,10 +186,8 @@ function leaderAnchorLocal(f: Feature): Point {
       return { x: 0, y: f.params.height / 2 };
     case 'channel':
       return { x: 0, y: f.params.width / 2 };
-    case 'leg':
-      return f.params.shape === 'round'
-        ? { x: (f.params.sizeX / 2) * Math.SQRT1_2, y: (f.params.sizeX / 2) * Math.SQRT1_2 }
-        : { x: f.params.sizeX / 2, y: f.params.sizeY / 2 };
+    case 'liftFrame':
+      return { x: 0, y: f.params.beam ? f.params.beamWidth / 2 : 0 };
     case 'dovetail':
       return f.params.direction === 'y'
         ? { x: f.params.openWidth / 2, y: 0 }
@@ -201,10 +195,13 @@ function leaderAnchorLocal(f: Feature): Point {
   }
 }
 
-/** 附加线：沉头外圈、燕尾槽底边 */
+/**
+ * 附加线：沉头外圈、燕尾槽底边；升降桌架的支架 / 立柱 / 横梁（双点划线）、
+ * 立柱对角线（细实线）与螺丝孔（可见轮廓）
+ */
 export interface FeatureExtra {
   path: Path;
-  kind: 'countersink' | 'dovetailBase';
+  kind: 'countersink' | 'dovetailBase' | 'phantom' | 'thin' | 'hole';
 }
 
 export interface FeatureInstance {
@@ -236,6 +233,48 @@ function dovetailGeometry(f: Feature & { kind: 'dovetail' }, origin: Point, size
   return { shape, extras };
 }
 
+function liftFrameGeometry(f: Feature & { kind: 'liftFrame' }, size: Size): FeatureExtra[] {
+  const p = f.params;
+  const l = liftFrameLayout(p, size);
+  const out: FeatureExtra[] = [];
+  const rect = (cx: Mm, cy: Mm, w: Mm, h: Mm): Path =>
+    transformPath(roundedRect(w, h, 0), translation(cx, cy));
+  for (const b of l.brackets) {
+    out.push({ kind: 'phantom', path: rect(b.x, (b.y0 + b.y1) / 2, p.bracketWidth, b.y1 - b.y0) });
+    const col =
+      p.columnShape === 'round'
+        ? transformPath(circle(p.columnX / 2), translation(b.x, l.columnY))
+        : rect(b.x, l.columnY, p.columnX, p.columnY);
+    out.push({ kind: 'phantom', path: col });
+    const hx = p.columnX / 2;
+    const hy = (p.columnShape === 'round' ? p.columnX : p.columnY) / 2;
+    const r = p.columnShape === 'round' ? Math.SQRT1_2 : 1;
+    for (const s of [-1, 1]) {
+      out.push({
+        kind: 'thin',
+        path: polyline([
+          { x: b.x - hx * r, y: l.columnY - s * hy * r },
+          { x: b.x + hx * r, y: l.columnY + s * hy * r },
+        ]),
+      });
+    }
+    for (const y of b.holes) {
+      out.push({
+        kind: 'hole',
+        path: transformPath(circle(p.holeDiameter / 2), translation(b.x, y)),
+      });
+    }
+  }
+  if (p.beam) {
+    const [lb, rb] = l.brackets;
+    const x0 = lb.x + p.columnX / 2;
+    const x1 = rb.x - p.columnX / 2;
+    if (x1 > x0)
+      out.push({ kind: 'phantom', path: rect((x0 + x1) / 2, l.columnY, x1 - x0, p.beamWidth) });
+  }
+  return out;
+}
+
 export function featureInstances(f: Feature, size: Size): FeatureInstance[] {
   const local = localShape(f);
   const rot = rotation(rotationOf(f));
@@ -247,6 +286,9 @@ export function featureInstances(f: Feature, size: Size): FeatureInstance[] {
     const anchor = apply(t, anchorLocal);
     if (f.kind === 'dovetail') {
       return { feature: f, origin, anchor, ...dovetailGeometry(f, origin, size) };
+    }
+    if (f.kind === 'liftFrame') {
+      return { feature: f, origin, anchor, shape: [], extras: liftFrameGeometry(f, size) };
     }
     return {
       feature: f,
@@ -265,7 +307,7 @@ export const FEATURE_LABEL: Record<FeatureKind, string> = {
   trapezoid: '梯形槽',
   channel: '线槽',
   dovetail: '燕尾槽',
-  leg: '桌腿',
+  liftFrame: '升降桌架',
 };
 
 const SIDE_TEXT: Record<Side, string> = { front: '前', back: '后', left: '左', right: '右' };
@@ -302,23 +344,20 @@ export function featureCallout(f: Feature): string {
     case 'dovetail':
       s = `燕尾槽 口${f.params.openWidth}/底${f.params.baseWidth}`;
       break;
-    case 'leg':
-      s =
-        f.params.shape === 'round'
-          ? `桌腿 Ø${f.params.sizeX}`
-          : `桌腿 ${f.params.sizeX}×${f.params.sizeY}`;
+    case 'liftFrame':
+      s = `升降桌架 支架${f.params.bracketLength}×${f.params.bracketWidth}`;
       break;
   }
   const n = instanceCount(f);
   if (n > 1) s = `${n}×${s}`;
-  if (f.kind === 'leg') return s;
+  if (f.kind === 'liftFrame') return s;
   if (f.face === 'through') s += ' 通';
   else s += ` 深${f.depth ?? 0}`;
   return s;
 }
 
 export function instanceCount(f: Feature): number {
-  if (f.kind === 'leg' && f.params.layout === 'corners') return 4;
+  if (f.kind === 'liftFrame') return 1;
   if (!f.array) return 1;
   return Math.max(1, Math.floor(f.array.countX)) * Math.max(1, Math.floor(f.array.countY));
 }
@@ -381,18 +420,7 @@ export function createFeature(kind: FeatureKind, size: Size): Feature {
           battenHeight: 25,
         },
       };
-    case 'leg':
-      return {
-        ...base,
-        kind,
-        face: 'bottom',
-        depth: 0,
-        placement: {
-          x: { from: 'left', offset: 80 },
-          y: { from: 'front', offset: 80 },
-          rotation: 0,
-        },
-        params: { shape: 'rect', sizeX: 60, sizeY: 60, layout: 'corners' },
-      };
+    case 'liftFrame':
+      return { ...base, kind, face: 'bottom', depth: 15, params: defaultLiftFrame(size) };
   }
 }

@@ -46,7 +46,7 @@ describe('平面视图', () => {
 describe('图纸', () => {
   it('生成 SVG 并选出合适比例', () => {
     const doc = createDocument();
-    doc.features = (['hole', 'trapezoid', 'dovetail', 'leg'] as const).map((k) =>
+    doc.features = (['hole', 'trapezoid', 'dovetail', 'liftFrame'] as const).map((k) =>
       createFeature(k, size),
     );
     doc.title.name = '书桌 <A>';
@@ -54,7 +54,9 @@ describe('图纸', () => {
     expect(sheet.svg.startsWith('<svg')).toBe(true);
     expect(sheet.svg).toContain('书桌 &lt;A&gt;');
     expect(sheet.svg).toContain('燕尾槽：口30 底40 深8 筋高25');
-    expect(sheet.svg).toContain('4×桌腿 60×60');
+    expect(sheet.svg).toContain('升降桌架 支架600×60');
+    expect(sheet.svg).toContain('1200（可调 1000–1600）');
+    expect(sheet.svg).toContain('8×Ø5 深15 螺丝孔');
     expect(sheet.scale).toBeGreaterThanOrEqual(10);
     expect(sheet.scale).toBeLessThanOrEqual(20);
   });
@@ -73,18 +75,47 @@ describe('图纸', () => {
   });
 });
 
-describe('桌腿只在反面视图', () => {
-  it('正面不画、反面以双点划线画出并标注', () => {
+describe('升降桌架只在反面视图', () => {
+  it('正面不画，反面镜像后标注近侧支架', () => {
     const doc = createDocument();
-    doc.features = [createFeature('leg', size)];
+    const f = createFeature('liftFrame', size);
+    if (f.kind !== 'liftFrame') throw new Error();
+    f.params.sideInset = 150;
+    doc.features = [f];
     expect(buildPlan(doc, 'top').features).toHaveLength(0);
     const bottom = buildPlan(doc, 'bottom');
-    expect(bottom.features[0]?.instances).toHaveLength(4);
-    expect(bottom.callouts.map((c) => c.text)).toContain('4×桌腿 60×60');
+    const above = bottom.dims
+      .filter((d) => d.side === 'above')
+      .map((d) => Math.abs(d.p2.x - d.p1.x));
+    expect(above).toContain(150);
+    expect(above).toContain(1100);
   });
 });
 
 describe('项目文件', () => {
+  it('v2 的桌腿升级为升降桌架', () => {
+    const v2 = {
+      ...createDocument(),
+      version: 2,
+      features: [
+        {
+          id: 'l1',
+          kind: 'leg',
+          face: 'bottom',
+          placement: {
+            x: { from: 'left', offset: 120 },
+            y: { from: 'front', offset: 80 },
+            rotation: 0,
+          },
+          params: { shape: 'rect', sizeX: 60, sizeY: 60, layout: 'corners' },
+        },
+      ],
+    };
+    const doc = parseDocument(JSON.stringify(v2));
+    expect(doc.version).toBe(3);
+    expect(doc.features[0]).toMatchObject({ kind: 'liftFrame', params: { sideInset: 120 } });
+  });
+
   it('v1 的边缘缺口升级为桌沿矩形槽', () => {
     const v1 = {
       ...createDocument(),
@@ -104,7 +135,7 @@ describe('项目文件', () => {
       ],
     };
     const doc = parseDocument(JSON.stringify(v1));
-    expect(doc.version).toBe(2);
+    expect(doc.version).toBe(3);
     expect(doc.features[0]).toMatchObject({
       kind: 'rectCut',
       edge: 'back',

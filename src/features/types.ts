@@ -37,13 +37,34 @@ export type DovetailFeature = FeatureBase<
   }
 >;
 /**
- * 桌腿位置：只在反面视图用双点划线标出脚的落位。
- * layout 为 corners 时按定位点向四角对称布置 4 条腿。
+ * 升降桌架（双立柱）：只在反面视图标出两侧上支架、立柱、横梁的落位与支架螺丝孔。
+ * 坐标约定：两侧支架沿前后方向，左右对称；螺丝孔深度取 depth。
  */
-export type LegFeature = FeatureBase<
-  'leg',
-  { shape: 'rect' | 'round'; sizeX: Mm; sizeY: Mm; layout: 'corners' | 'single' }
->;
+export interface LiftFrameParams {
+  /** 支架中心线到左 / 右边的距离 */
+  sideInset: Mm;
+  /** 上支架长（前后）与宽（左右） */
+  bracketLength: Mm;
+  bracketWidth: Mm;
+  /** 支架前端到前边的距离 */
+  frontGap: Mm;
+  /** 立柱截面与位置：columnOffset 为立柱中心到支架前端的距离 */
+  columnShape: 'rect' | 'round';
+  columnX: Mm;
+  columnY: Mm;
+  columnOffset: Mm;
+  /** 每侧支架的螺丝孔：沿支架中心线、居中等距 */
+  holeCount: number;
+  holePitch: Mm;
+  holeDiameter: Mm;
+  /** 横梁：连接两立柱，宽 beamWidth */
+  beam: boolean;
+  beamWidth: Mm;
+  /** 横梁可调范围（两支架中心距） */
+  spanMin: Mm;
+  spanMax: Mm;
+}
+export type LiftFrameFeature = FeatureBase<'liftFrame', LiftFrameParams>;
 
 export type Feature =
   | HoleFeature
@@ -52,7 +73,7 @@ export type Feature =
   | TrapezoidFeature
   | ChannelFeature
   | DovetailFeature
-  | LegFeature;
+  | LiftFrameFeature;
 export type FeatureKind = Feature['kind'];
 
 /** 可以开在桌沿的特征 */

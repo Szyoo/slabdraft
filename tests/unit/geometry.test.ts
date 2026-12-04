@@ -3,6 +3,8 @@ import {
   createFeature,
   featureCallout,
   featureInstances,
+  liftFrameIssues,
+  liftFrameLayout,
   resolvePlacement,
 } from '../../src/features';
 import { outlinePath, straightEdge } from '../../src/geometry/outline';
@@ -155,16 +157,29 @@ describe('特征', () => {
     expect([...new Set(baseXs)].sort()).toEqual([280, 320]);
   });
 
-  it('桌腿四角对称布置', () => {
-    const f = createFeature('leg', size);
-    const pts = featureInstances(f, size).map((i) => i.origin);
-    expect(pts).toEqual([
-      { x: 80, y: 80 },
-      { x: 1320, y: 80 },
-      { x: 1320, y: 620 },
-      { x: 80, y: 620 },
-    ]);
-    expect(featureCallout(f)).toBe('4×桌腿 60×60');
+  it('升降桌架左右对称，螺丝孔沿支架居中', () => {
+    const f = createFeature('liftFrame', size);
+    if (f.kind !== 'liftFrame') throw new Error();
+    const l = liftFrameLayout(f.params, size);
+    expect(l.brackets.map((b) => b.x)).toEqual([100, 1300]);
+    expect(l.span).toBe(1200);
+    expect([l.brackets[0].y0, l.brackets[0].y1]).toEqual([50, 650]);
+    expect(l.brackets[0].holes).toEqual([110, 270, 430, 590]);
+    expect(l.columnY).toBe(350);
+    const [inst] = featureInstances(f, size);
+    const kinds = (inst?.extras ?? []).map((e) => e.kind);
+    expect(kinds.filter((k) => k === 'hole')).toHaveLength(8);
+    expect(kinds.filter((k) => k === 'phantom')).toHaveLength(5);
+    expect(liftFrameIssues(f.params, size, 25, 15)).toEqual([]);
+  });
+
+  it('升降桌架尺寸不匹配时给出提示', () => {
+    const f = createFeature('liftFrame', size);
+    if (f.kind !== 'liftFrame') throw new Error();
+    f.params.spanMax = 1100;
+    const issues = liftFrameIssues(f.params, size, 25, 25);
+    expect(issues).toContain('支架中心距 1200 超出横梁可调范围 1000–1100');
+    expect(issues.some((m) => m.includes('打穿'))).toBe(true);
   });
 });
 

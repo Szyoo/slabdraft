@@ -4,6 +4,7 @@ import {
   type DimSide,
   drawDim,
   drawLeader,
+  formatMm,
   type LinearDim,
   type PlacedDim,
   placeDims,
@@ -17,6 +18,7 @@ import {
   type FeatureInstance,
   featureCallout,
   featureInstances,
+  liftFrameLayout,
   placementAxes,
 } from '../features';
 import {
@@ -89,14 +91,14 @@ export function visibleIn(f: Feature, face: PlanFace): boolean {
   return f.face === 'through' || f.face === face;
 }
 
-/** 特征是否画在该视图：桌腿只在反面视图标出落位 */
+/** 特征是否画在该视图：升降桌架只在反面视图标出落位 */
 function drawnIn(f: Feature, face: PlanFace): boolean {
-  return f.kind !== 'leg' || face === 'bottom';
+  return f.kind !== 'liftFrame' || face === 'bottom';
 }
 
 /** 特征的尺寸是否标在该视图：贯穿特征只标在正面，桌腿标在反面 */
 function dimensionedIn(f: Feature, face: PlanFace): boolean {
-  if (f.kind === 'leg') return face === 'bottom';
+  if (f.kind === 'liftFrame') return face === 'bottom';
   return f.face === face || (f.face === 'through' && face === 'top');
 }
 
@@ -175,6 +177,47 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
     if (axes.y) {
       const refY = f.placement.y.from === 'back' ? D : 0;
       dims.push({ axis: 'y', p1: { x: 0, y: refY }, p2: o, side: 'left' });
+    }
+    if (f.kind === 'liftFrame') {
+      const p = f.params;
+      const l = liftFrameLayout(p, size);
+      const [lb, rb] = l.brackets;
+      // 反面视图镜像后，左支架在右侧；从视图左边量到近侧支架中心
+      const xs = [lb.x, rb.x].map((x) => toView({ x, y: 0 }).x).sort((a, b) => a - b);
+      const xa = xs[0] ?? 0;
+      const xb = xs[1] ?? 0;
+      dims.push({ axis: 'x', p1: { x: 0, y: D }, p2: { x: xa, y: lb.y1 }, side: 'above' });
+      dims.push({
+        axis: 'x',
+        p1: { x: xa, y: lb.y1 },
+        p2: { x: xb, y: lb.y1 },
+        side: 'above',
+        text: `${formatMm(l.span)}（可调 ${p.spanMin}–${p.spanMax}）`,
+      });
+      const bx = xa;
+      dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: bx, y: lb.y0 }, side: 'left' });
+      dims.push({ axis: 'y', p1: { x: bx, y: lb.y0 }, p2: { x: bx, y: lb.y1 }, side: 'left' });
+      dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: bx, y: l.columnY }, side: 'left' });
+      const h0 = lb.holes[0];
+      const h1 = lb.holes[lb.holes.length - 1];
+      if (h0 !== undefined && h1 !== undefined) {
+        dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: bx, y: h0 }, side: 'left' });
+        if (lb.holes.length > 1) {
+          dims.push({
+            axis: 'y',
+            p1: { x: bx, y: h0 },
+            p2: { x: bx, y: h1 },
+            side: 'left',
+            text: `${lb.holes.length - 1}×${p.holePitch}=${(lb.holes.length - 1) * p.holePitch}`,
+          });
+        }
+        const n = lb.holes.length * 2;
+        callouts.push({
+          anchor: { x: xb, y: h1 },
+          text: `${n}×Ø${p.holeDiameter} 深${f.depth ?? 0} 螺丝孔`,
+          dir: -1,
+        });
+      }
     }
     if (f.kind === 'dovetail') {
       // 止位尺寸：槽端到板边
@@ -294,21 +337,9 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   const inner = new SvgBuilder();
   for (const df of view.features) {
     const f = df.feature;
-    const cls = f.kind === 'leg' ? 'p' : df.visible ? 'f' : 'h';
+    const cls = df.visible ? 'f' : 'h';
     for (const inst of df.instances) {
       inner.path(d(inst.shape), cls);
-      if (f.kind === 'leg') {
-        // 桌腿落位加对角细线，与槽孔区分
-        const h = f.params.sizeX / 2;
-        const v = (f.params.shape === 'round' ? f.params.sizeX : f.params.sizeY) / 2;
-        const r = f.params.shape === 'round' ? Math.SQRT1_2 : 1;
-        const o = inst.origin;
-        for (const s of [-1, 1]) {
-          const a = { x: o.x - h * r, y: o.y - s * v * r };
-          const b = { x: o.x + h * r, y: o.y + s * v * r };
-          inner.path(d(polyline([a, b])), 't');
-        }
-      }
       for (const e of inst.extras) {
         if (e.kind === 'countersink' && f.kind === 'hole') {
           const csSide = f.params.countersink?.side ?? 'top';
@@ -316,6 +347,12 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
         } else if (e.kind === 'dovetailBase' && df.visible) {
           // 燕尾槽底宽于槽口，从槽口看不到，画虚线
           inner.path(d(e.path), 'h');
+        } else if (e.kind === 'phantom') {
+          inner.path(d(e.path), 'p');
+        } else if (e.kind === 'thin') {
+          inner.path(d(e.path), 't');
+        } else if (e.kind === 'hole') {
+          inner.path(d(e.path), cls);
         }
       }
     }

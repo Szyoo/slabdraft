@@ -7,6 +7,7 @@ import {
   type Feature,
   type FeatureKind,
   featureCallout,
+  liftFrameIssues,
   newId,
   placementAxes,
 } from '../../features';
@@ -24,7 +25,7 @@ let { doc = $bindable(), selected = $bindable() }: Props = $props();
 /** 按用途分组的新增按钮 */
 const GROUPS: Array<{ title: string; kinds: FeatureKind[] }> = [
   { title: '开孔开槽', kinds: ['hole', 'slot', 'rectCut', 'trapezoid', 'channel'] },
-  { title: '底面结构', kinds: ['dovetail', 'leg'] },
+  { title: '底面结构', kinds: ['dovetail', 'liftFrame'] },
 ];
 const FACES: Array<[Face, string]> = [
   ['through', '贯穿'],
@@ -113,7 +114,7 @@ function setEdge(f: Feature, v: string) {
           <span class="field-label">名称</span>
           <input class="input" bind:value={f.label} placeholder={FEATURE_LABEL[f.kind]} />
         </label>
-        {#if f.kind !== 'leg' && f.kind !== 'dovetail'}
+        {#if f.kind !== 'liftFrame' && f.kind !== 'dovetail'}
           <label class="field">
             <span class="field-label">所在面</span>
             <select class="input" bind:value={f.face}>
@@ -139,9 +140,9 @@ function setEdge(f: Feature, v: string) {
         </label>
       {/if}
 
-      {#if f.kind !== 'leg' && f.face !== 'through'}
+      {#if f.face !== 'through'}
         <Num
-          label={f.kind === 'dovetail' ? '槽深' : '深度'}
+          label={f.kind === 'dovetail' ? '槽深' : f.kind === 'liftFrame' ? '螺丝孔深' : '深度'}
           bind:value={() => f.depth ?? 0, (v) => (f.depth = v)}
           min={0}
           max={doc.thickness}
@@ -230,34 +231,62 @@ function setEdge(f: Feature, v: string) {
           <Num label="加强筋露出高" bind:value={f.params.battenHeight} min={0} />
         </div>
         <p class="text-xs text-stone-400">止位填 0 表示槽通到板边，加强筋从这一端推入。</p>
-      {:else if f.kind === 'leg'}
-        <div class="grid grid-cols-3 gap-2">
+      {:else if f.kind === 'liftFrame'}
+        {@const issues = liftFrameIssues(f.params, outlineSize(doc), doc.thickness, f.depth ?? 0)}
+        <span class="field-label">上支架（左右两侧对称）</span>
+        <div class="grid2">
+          <Num label="支架长（前后）" bind:value={f.params.bracketLength} min={1} />
+          <Num label="支架宽" bind:value={f.params.bracketWidth} min={1} />
+          <Num label="支架中心距左右边" bind:value={f.params.sideInset} min={0} />
+          <Num label="支架前端距前边" bind:value={f.params.frontGap} min={0} />
+        </div>
+        <span class="field-label">立柱</span>
+        <div class="grid2">
           <label class="field">
             <span class="field-label">截面</span>
-            <select class="input" bind:value={f.params.shape}>
-              <option value="rect">方腿</option>
-              <option value="round">圆腿</option>
+            <select class="input" bind:value={f.params.columnShape}>
+              <option value="rect">方柱</option>
+              <option value="round">圆柱</option>
             </select>
           </label>
-          {#if f.params.shape === 'round'}
-            <Num label="直径" bind:value={f.params.sizeX} min={1} />
+          <Num label="立柱中心距支架前端" bind:value={f.params.columnOffset} min={0} />
+          {#if f.params.columnShape === 'round'}
+            <Num label="直径" bind:value={f.params.columnX} min={1} />
           {:else}
-            <Num label="宽（左右）" bind:value={f.params.sizeX} min={1} />
-            <Num label="深（前后）" bind:value={f.params.sizeY} min={1} />
+            <Num label="宽（左右）" bind:value={f.params.columnX} min={1} />
+            <Num label="深（前后）" bind:value={f.params.columnY} min={1} />
           {/if}
         </div>
-        <label class="field">
-          <span class="field-label">布置</span>
-          <select class="input" bind:value={f.params.layout}>
-            <option value="corners">四角对称（4 条）</option>
-            <option value="single">单条</option>
-          </select>
+        <span class="field-label">支架螺丝孔（每侧，沿支架中心线居中）</span>
+        <div class="grid grid-cols-3 gap-2">
+          <Num label="个数" unit="个" bind:value={f.params.holeCount} min={0} />
+          <Num label="孔距" bind:value={f.params.holePitch} min={0} />
+          <Num label="孔径 Ø" bind:value={f.params.holeDiameter} min={0.1} step={0.5} />
+        </div>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" bind:checked={f.params.beam} />
+          画横梁
         </label>
+        <div class="grid grid-cols-3 gap-2">
+          {#if f.params.beam}
+            <Num label="横梁宽" bind:value={f.params.beamWidth} min={1} />
+          {/if}
+          <Num label="可调最小中心距" bind:value={f.params.spanMin} min={0} />
+          <Num label="可调最大中心距" bind:value={f.params.spanMax} min={0} />
+        </div>
+        {#if issues.length > 0}
+          <ul class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+            {#each issues as msg (msg)}<li>⚠ {msg}</li>{/each}
+          </ul>
+        {/if}
+        <p class="text-xs text-stone-400">
+          尺寸按所购桌架的安装图填写；图纸只在反面视图标出落位和螺丝孔。
+        </p>
       {/if}
 
-      <span class="field-label mt-1 font-medium text-stone-700">
-        {f.kind === 'leg' && f.params.layout === 'corners' ? '定位（左前腿中心，其余对称）' : '定位（到中心）'}
-      </span>
+      {#if axes.x || axes.y}
+        <span class="field-label mt-1 font-medium text-stone-700">定位（到中心）</span>
+      {/if}
       {#if axes.x}
         <div class="grid2">
           <label class="field">
@@ -288,7 +317,7 @@ function setEdge(f: Feature, v: string) {
         <Num label="旋转" unit="°" bind:value={f.placement.rotation} step={15} />
       {/if}
 
-      {#if !(f.kind === 'leg' && f.params.layout === 'corners')}
+      {#if f.kind !== 'liftFrame'}
         <label class="mt-1 flex items-center gap-2 text-sm">
           <input
             type="checkbox"

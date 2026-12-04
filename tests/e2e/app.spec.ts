@@ -40,13 +40,15 @@ test('刷新后保留图纸', async ({ page }) => {
   await expect(page.getByTestId('sheet')).toContainText('会议桌');
 });
 
-test('腰型槽改为开在桌沿，底面加燕尾槽与桌腿', async ({ page }) => {
+test('腰型槽改为开在桌沿，底面加燕尾槽与升降桌架', async ({ page }) => {
   const sheet = page.getByTestId('sheet');
   await page.getByRole('button', { name: '＋腰型槽' }).click();
   await page.getByLabel('位置').selectOption('front');
   await expect(sheet).toContainText('前沿腰型槽 宽30 深80 通');
   await page.getByRole('button', { name: '＋燕尾槽' }).click();
   await expect(sheet).toContainText('燕尾槽：口30 底40 深8 筋高25');
-  await page.getByRole('button', { name: '＋桌腿' }).click();
-  await expect(sheet).toContainText('4×桌腿 60×60');
+  await page.getByRole('button', { name: '＋升降桌架' }).click();
+  await expect(sheet).toContainText('升降桌架 支架600×60');
+  await page.getByLabel('支架中心距左右边').fill('300');
+  await expect(page.getByText('超出横梁可调范围')).toBeVisible();
 });

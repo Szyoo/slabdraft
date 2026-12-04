@@ -1,7 +1,7 @@
 import type { Feature } from '../features';
 import type { Corner, EdgeProfile, ManualDimension, Mm, Outline, Side, TitleBlock } from './types';
 
-export const DOCUMENT_VERSION = 2;
+export const DOCUMENT_VERSION = 3;
 
 /** 一张图纸的全部数据：视图、标注都由它推导 */
 export interface SlabDocument {
