@@ -16,6 +16,8 @@ export interface Board {
   title: TitleBlock;
   /** 图纸上是否画反面视图 */
   showBottom: boolean;
+  /** 图上删除的自带尺寸（按尺寸标识） */
+  hiddenDims?: string[];
 }
 
 /** 项目文件：一组桌板 */

@@ -26,9 +26,15 @@ function remove(id: string) {
       aria-pressed={measuring}>{measuring ? '结束添加' : '＋ 在图上添加'}</button
     >
   </div>
+  {#if (doc.hiddenDims?.length ?? 0) > 0}
+    <div class="flex items-center gap-2 text-xs text-stone-500">
+      已删除 {doc.hiddenDims?.length} 个自带尺寸
+      <button class="btn px-1.5 py-0.5 text-xs" onclick={() => (doc.hiddenDims = [])}>全部恢复</button>
+    </div>
+  {/if}
   {#if doc.dimensions.length === 0}
     <p class="text-xs text-stone-400">
-      在图上依次选点或线添加尺寸，可一直往下选连成连续尺寸（Esc 结束一串）；首尾相接的尺寸自动画在同一道尺寸线上。点吸附角点、开口边和孔心，线可选水平或竖直的边（竖线之间量水平距离）。尺寸跟着所选对象移动。
+      在图上依次选点或线添加尺寸，可一直往下选连成连续尺寸（Esc 结束一串）；首尾相接的尺寸自动画在同一道尺寸线上。图上任何尺寸（包括部件自带的）点一下可选中，按 Delete 删除。点吸附角点、开口边和孔心，线可选水平或竖直的边（竖线之间量水平距离）。尺寸跟着所选对象移动。
     </p>
   {:else}
     <ul class="flex flex-col gap-1.5">

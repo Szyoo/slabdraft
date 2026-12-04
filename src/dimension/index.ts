@@ -18,6 +18,8 @@ export interface LinearDim {
   chain?: string;
   /** 用户添加的尺寸 id，图上可点选删除 */
   manualId?: string;
+  /** 自带尺寸的标识，图上删除后记入 hiddenDims */
+  key?: string;
 }
 
 export interface PlacedDim extends LinearDim {

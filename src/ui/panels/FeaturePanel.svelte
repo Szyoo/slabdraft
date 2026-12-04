@@ -181,6 +181,25 @@ const LINE_COLORS: Array<[string, string]> = [
         {/if}
       </div>
 
+      {#if !edge}
+        <label class="field">
+          <span class="field-label">图上尺寸标在</span>
+          <select
+            class="input"
+            aria-label="图上尺寸标在"
+            value={f.dimSide ?? 'auto'}
+            onchange={(e) => {
+              const v = e.currentTarget.value;
+              f.dimSide = v === 'left' || v === 'right' ? v : undefined;
+            }}
+          >
+            <option value="auto">自动（按定位参考边）</option>
+            <option value="left">图上左侧</option>
+            <option value="right">图上右侧</option>
+          </select>
+        </label>
+      {/if}
+
       <div class="field">
         <span class="field-label">线条颜色</span>
         <div class="flex items-center gap-1.5">

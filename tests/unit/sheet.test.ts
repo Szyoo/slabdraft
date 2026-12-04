@@ -339,3 +339,36 @@ describe('连续尺寸', () => {
     expect(ys[0]).toBe(ys[1]);
   });
 });
+
+describe('部件自带尺寸', () => {
+  it('图上删除后按标识隐藏，可恢复', () => {
+    const doc = createBoard();
+    const f = createFeature('hole', size);
+    doc.features.push(f);
+    const keys = buildPlan(doc, 'top').dims.flatMap((d) => (d.key ? [d.key] : []));
+    expect(keys).toContain(`top/${f.id}:0`);
+    doc.hiddenDims = [`top/${f.id}:0`, 'top/outline:0'];
+    const after = buildPlan(doc, 'top').dims.map((d) => d.key);
+    expect(after).not.toContain(`top/${f.id}:0`);
+    expect(after).not.toContain('top/outline:0');
+    expect(after).toContain(`top/${f.id}:1`);
+    // 反面视图的外形尺寸不受影响
+    expect(buildPlan(doc, 'bottom').dims.map((d) => d.key)).toContain('bottom/outline:0');
+    expect(renderSheet(doc).svg).toContain(`data-dim="auto:top/${f.id}:1"`);
+  });
+
+  it('桌架尺寸可改标在右侧', () => {
+    const doc = createBoard();
+    const f = createFeature('liftFrame', size);
+    doc.features.push(f);
+    const sidesOf = () =>
+      buildPlan(doc, 'bottom')
+        .dims.filter((d) => d.key?.startsWith(`bottom/${f.id}`) && d.axis === 'y')
+        .map((d) => d.side);
+    expect(sidesOf().filter((s) => s === 'left').length).toBeGreaterThan(1);
+    f.dimSide = 'right';
+    const r = sidesOf();
+    expect(r.filter((s) => s === 'right').length).toBeGreaterThan(1);
+    expect(r.filter((s) => s === 'left')).toHaveLength(1);
+  });
+});

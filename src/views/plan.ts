@@ -213,10 +213,23 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
       p2: { x: W, y: D / 2 },
       side: 'below',
       text: `Ø${W}`,
+      key: 'outline:0',
     });
   } else {
-    dims.push({ axis: 'x', p1: { x: 0, y: 0 }, p2: { x: W, y: 0 }, side: 'below' });
-    dims.push({ axis: 'y', p1: { x: W, y: 0 }, p2: { x: W, y: D }, side: 'right' });
+    dims.push({
+      axis: 'x',
+      p1: { x: 0, y: 0 },
+      p2: { x: W, y: 0 },
+      side: 'below',
+      key: 'outline:0',
+    });
+    dims.push({
+      axis: 'y',
+      p1: { x: W, y: 0 },
+      p2: { x: W, y: D },
+      side: 'right',
+      key: 'outline:1',
+    });
   }
 
   const callouts: Callout[] = [];
@@ -231,7 +244,16 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     if (!dimensionedIn(f, face)) continue;
     const first = df.instances[0];
     if (!first) continue;
-    const o = first.origin;
+    const keyFrom = dims.length;
+    // 尺寸标在视图左侧还是右侧：选了时取最靠该侧的一件，从该侧板边量
+    const R = f.dimSide === 'right';
+    const pickSide = f.dimSide
+      ? df.instances.reduce(
+          (b, it) => ((R ? it.origin.x > b.origin.x : it.origin.x < b.origin.x) ? it : b),
+          first,
+        )
+      : first;
+    const o = pickSide.origin;
     const axes = edgeOf(f) ? { x: false, y: false } : placementAxes(f);
     const edge = edgeOf(f);
     if (edge) {
@@ -244,12 +266,16 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     }
     if (axes.x) {
       // 参考边：右侧定位从右边量，其余从左边量；反面视图镜像后参考边随之换边
-      const refX = toView({ x: f.placement.x.from === 'right' ? W : 0, y: 0 }).x;
+      const refX = f.dimSide
+        ? R
+          ? W
+          : 0
+        : toView({ x: f.placement.x.from === 'right' ? W : 0, y: 0 }).x;
       dims.push({ axis: 'x', p1: { x: refX, y: D }, p2: o, side: 'above' });
     }
     if (axes.y) {
       const refY = f.placement.y.from === 'back' ? D : 0;
-      dims.push({ axis: 'y', p1: { x: 0, y: refY }, p2: o, side: 'left' });
+      dims.push({ axis: 'y', p1: { x: R ? W : 0, y: refY }, p2: o, side: R ? 'right' : 'left' });
     }
     if (f.kind === 'liftFrame') {
       const p = f.params;
@@ -259,14 +285,22 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
       const sides = l.brackets
         .map((b, i) => ({ b, g: l.beamHoles[i] as (typeof l.beamHoles)[0] }))
         .sort((s1, s2) => vx(s1.b.outer) - vx(s2.b.outer));
-      const near = sides[0];
-      const far = sides[1];
+      // 默认标在左侧支架上，可改到右侧
+      const near = R ? sides[1] : sides[0];
+      const far = R ? sides[0] : sides[1];
+      const nearSide: DimSide = R ? 'right' : 'left';
+      const farSide: DimSide = R ? 'left' : 'right';
       if (near && far) {
         const { b: nb } = near;
         const oa = vx(nb.outer);
         const ob = vx(far.b.outer);
         // 上方：板边到支架外沿、两外沿距
-        dims.push({ axis: 'x', p1: { x: 0, y: D }, p2: { x: oa, y: nb.y1 }, side: 'above' });
+        dims.push({
+          axis: 'x',
+          p1: { x: R ? W : 0, y: D },
+          p2: { x: oa, y: nb.y1 },
+          side: 'above',
+        });
         dims.push({
           axis: 'x',
           p1: { x: oa, y: nb.y1 },
@@ -297,20 +331,25 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         }
         // 左侧：前边到支架前端、支架总长、对称孔距
         const hx = vx(nb.holeX);
-        dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: hx, y: nb.y0 }, side: 'left' });
-        dims.push({ axis: 'y', p1: { x: hx, y: nb.y0 }, p2: { x: hx, y: nb.y1 }, side: 'left' });
+        dims.push({
+          axis: 'y',
+          p1: { x: R ? W : 0, y: 0 },
+          p2: { x: hx, y: nb.y0 },
+          side: nearSide,
+        });
+        dims.push({ axis: 'y', p1: { x: hx, y: nb.y0 }, p2: { x: hx, y: nb.y1 }, side: nearSide });
         const hs = nb.holes;
         for (let i = 0; i < Math.floor(hs.length / 2); i++) {
           const y0h = hs[i] ?? 0;
           const y1h = hs[hs.length - 1 - i] ?? 0;
-          dims.push({ axis: 'y', p1: { x: hx, y: y0h }, p2: { x: hx, y: y1h }, side: 'left' });
+          dims.push({ axis: 'y', p1: { x: hx, y: y0h }, p2: { x: hx, y: y1h }, side: nearSide });
         }
         const top = hs[hs.length - 1];
         if (top !== undefined) {
           callouts.push({
             anchor: { x: vx(far.b.holeX), y: top },
             text: `${hs.length * 2}×螺丝孔`,
-            dir: -1,
+            dir: R ? 1 : -1,
           });
         }
         // 右侧：横梁孔前后孔距（左右两组相同，标一次）
@@ -324,7 +363,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
               axis: 'y',
               p1: { x: gx, y: gy0 },
               p2: { x: gx, y: gy1 },
-              side: 'right',
+              side: farSide,
               text:
                 g.ys.length > 2
                   ? `${g.ys.length - 1}×${p.beamHolePitch}=${(g.ys.length - 1) * p.beamHolePitch}`
@@ -334,7 +373,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
           callouts.push({
             anchor: { x: gx, y: gy1 },
             text: `${g.ys.length * 2}×横梁孔`,
-            dir: 1,
+            dir: R ? -1 : 1,
           });
         }
       }
@@ -369,6 +408,11 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     }
     const anchor = first.anchor;
     callouts.push({ anchor, text: featureCallout(f), dir: anchor.x > W * 0.75 ? -1 : 1 });
+    // 部件自带尺寸的标识，图上删除后按它隐藏
+    for (let k = keyFrom; k < dims.length; k++) {
+      const d = dims[k];
+      if (d) d.key = `${f.id}:${k - keyFrom}`;
+    }
   }
 
   if (face === 'top' && doc.outline.kind === 'rect') {
@@ -410,6 +454,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
           p2: { x: stops[i + 1] ?? 0, y },
           side: dimSide,
           chain: `edge-${side}`,
+          key: `edge-${side}:${formatMm(stops[i] ?? 0)}-${formatMm(stops[i + 1] ?? 0)}`,
         });
       }
     } else {
@@ -423,9 +468,19 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
           p2: { x, y: stops[i + 1] ?? 0 },
           side: dimSide,
           chain: `edge-${side}`,
+          key: `edge-${side}:${formatMm(stops[i] ?? 0)}-${formatMm(stops[i + 1] ?? 0)}`,
         });
       }
     }
+  }
+
+  // 图上删除过的自带尺寸不再画；标识带上视图，正反面分开删
+  const hidden = new Set(doc.hiddenDims ?? []);
+  for (let i = dims.length - 1; i >= 0; i--) {
+    const d = dims[i];
+    if (!d?.key) continue;
+    d.key = `${face}/${d.key}`;
+    if (hidden.has(d.key)) dims.splice(i, 1);
   }
 
   // 用户添加的尺寸：按引用找回对象上的点或线
@@ -591,12 +646,12 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
     // 自身的尺寸线不算障碍
     const own = new Set(dimSegs[i]);
     const rest = { boxes: obs.boxes, segs: obs.segs.filter((sg) => !own.has(sg)) };
-    const manualId = dim.manualId;
+    const manualId = dim.manualId ?? (dim.key ? `auto:${dim.key}` : undefined);
     if (!manualId) {
       obs.boxes.push(drawDim(svg, frame, dim, rest));
       return;
     }
-    // 自定义尺寸包一层，加上看不见的点选区域，图上点它可选中、删除
+    // 尺寸包一层，加上看不见的点选区域，图上点它可选中、删除
     const g = new SvgBuilder();
     const q = drawDim(g, frame, dim, rest);
     for (const [a, b] of dimSegs[i] ?? []) g.line(a.x, a.y, b.x, b.y, 'hit');

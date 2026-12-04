@@ -48,6 +48,8 @@ export interface FeatureBase<K extends string, P> {
   label?: string;
   /** 图上线条颜色（#rrggbb），不设为黑色 */
   color?: string;
+  /** 自带尺寸标在视图左侧还是右侧；不设按定位参考边（桌架默认左侧） */
+  dimSide?: 'left' | 'right';
   face: Face;
   /**
    * 开在桌沿：参考点落在该边上，形状从边向板内延伸、靠边一侧敞开；

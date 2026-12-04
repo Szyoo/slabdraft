@@ -186,7 +186,11 @@ async function pdfAll() {
         bind:zoom
         bind:measuring
         ondeletedim={(id) => {
-          editor.board.dimensions = editor.board.dimensions.filter((d) => d.id !== id);
+          if (id.startsWith('auto:')) {
+            editor.board.hiddenDims = [...(editor.board.hiddenDims ?? []), id.slice(5)];
+          } else {
+            editor.board.dimensions = editor.board.dimensions.filter((d) => d.id !== id);
+          }
         }}
         onmeasure={(a, b) => {
           const v = sheet.views.find((x) => x.face === a.face);
