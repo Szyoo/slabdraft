@@ -168,12 +168,15 @@ describe('特征', () => {
     expect(l.columnY).toBe(350);
     const [inst] = featureInstances(f, size);
     const kinds = (inst?.extras ?? []).map((e) => e.kind);
-    // 支架 2×4 孔 + 横梁左右各 1 孔
-    expect(kinds.filter((k) => k === 'hole')).toHaveLength(10);
+    // 支架 2×4 孔 + 横梁左右各 2 孔
+    expect(kinds.filter((k) => k === 'hole')).toHaveLength(12);
     // 2 支架 + 2 立柱 + 伸缩横梁（两段外管 + 内管）
     expect(kinds.filter((k) => k === 'phantom')).toHaveLength(7);
-    // 横梁孔分别从左右支架中心向内量
-    expect(l.beamHoles).toEqual([[300], [1100]]);
+    // 横梁孔分别从左右支架中心向内量，组内沿前后方向跨在横梁中线两侧
+    expect(l.beamHoles).toEqual([
+      { x: 300, ys: [335, 365] },
+      { x: 1100, ys: [335, 365] },
+    ]);
     expect(liftFrameIssues(f.params, size, 25, 15)).toEqual([]);
   });
 

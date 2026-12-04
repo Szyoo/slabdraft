@@ -248,39 +248,46 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         });
       }
       // 横梁螺丝孔：左右两组各自从本侧支架中心量（横梁伸缩，两组间距不固定）
-      const groups = [
-        { bx: lb.x, xs: l.beamHoles[0] },
-        { bx: rb.x, xs: l.beamHoles[1] },
-      ];
       let beamAnchor: Point | null = null;
-      for (const g of groups) {
-        if (g.xs.length === 0) continue;
-        const vb = toView({ x: g.bx, y: 0 }).x;
-        const vs = g.xs
-          .map((x) => toView({ x, y: 0 }).x)
-          .sort((a, b) => Math.abs(a - vb) - Math.abs(b - vb));
-        const near = vs[0] ?? vb;
-        const far = vs[vs.length - 1] ?? vb;
+      for (const [g, bx] of [
+        [l.beamHoles[0], lb.x],
+        [l.beamHoles[1], rb.x],
+      ] as const) {
+        if (g.ys.length === 0) continue;
+        const vb = toView({ x: bx, y: 0 }).x;
+        const vx = toView({ x: g.x, y: 0 }).x;
+        const y0h = g.ys[0] ?? l.columnY;
+        const y1h = g.ys[g.ys.length - 1] ?? l.columnY;
         dims.push({
           axis: 'x',
           p1: { x: vb, y: lb.y0 },
-          p2: { x: near, y: l.columnY },
+          p2: { x: vx, y: y0h },
           side: 'below',
           chain: 'beam-holes',
         });
-        if (vs.length > 1) {
+        if (!beamAnchor || vx > beamAnchor.x) beamAnchor = { x: vx, y: y1h };
+      }
+      // 每组前后孔距与到前边距离（两组相同，只标一次）
+      const g0 = l.beamHoles[0];
+      const gy0 = g0.ys[0];
+      const gy1 = g0.ys[g0.ys.length - 1];
+      if (gy0 !== undefined && gy1 !== undefined) {
+        const vx = Math.max(...l.beamHoles.map((g) => toView({ x: g.x, y: 0 }).x));
+        dims.push({ axis: 'y', p1: { x: W, y: 0 }, p2: { x: vx, y: gy0 }, side: 'right' });
+        if (g0.ys.length > 1) {
           dims.push({
-            axis: 'x',
-            p1: { x: near, y: l.columnY },
-            p2: { x: far, y: l.columnY },
-            side: 'below',
-            chain: 'beam-holes',
-            text: `${vs.length - 1}×${p.beamHolePitch}`,
+            axis: 'y',
+            p1: { x: vx, y: gy0 },
+            p2: { x: vx, y: gy1 },
+            side: 'right',
+            text:
+              g0.ys.length > 2
+                ? `${g0.ys.length - 1}×${p.beamHolePitch}=${(g0.ys.length - 1) * p.beamHolePitch}`
+                : undefined,
           });
         }
-        if (!beamAnchor || far > beamAnchor.x) beamAnchor = { x: far, y: l.columnY };
       }
-      const nb = l.beamHoles[0].length + l.beamHoles[1].length;
+      const nb = l.beamHoles[0].ys.length + l.beamHoles[1].ys.length;
       if (beamAnchor && nb > 0) {
         callouts.push({
           anchor: beamAnchor,

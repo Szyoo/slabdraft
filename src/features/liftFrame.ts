@@ -13,14 +13,19 @@ export interface BracketLayout {
   holes: Mm[];
 }
 
+export interface BeamHoleGroup {
+  x: Mm;
+  ys: Mm[];
+}
+
 export interface LiftFrameLayout {
   brackets: [BracketLayout, BracketLayout];
   /** 立柱中心 y */
   columnY: Mm;
   /** 两支架中心距 */
   span: Mm;
-  /** 横梁螺丝孔中心 x：左组从左支架量，右组从右支架量；y 均为 columnY */
-  beamHoles: [Mm[], Mm[]];
+  /** 横梁螺丝孔：左组从左支架量，右组从右支架量；每组同一 x，沿前后方向排 ys */
+  beamHoles: [BeamHoleGroup, BeamHoleGroup];
 }
 
 /** 以 c 为中心、等距 pitch 排 n 个 */
@@ -43,8 +48,8 @@ export function liftFrameLayout(p: LiftFrameParams, size: Size): LiftFrameLayout
     columnY: y0 + p.columnOffset,
     span: right - left,
     beamHoles: [
-      row(left + p.beamHoleOffset, nb, p.beamHolePitch),
-      row(right - p.beamHoleOffset, nb, p.beamHolePitch),
+      { x: left + p.beamHoleOffset, ys: row(y0 + p.columnOffset, nb, p.beamHolePitch) },
+      { x: right - p.beamHoleOffset, ys: row(y0 + p.columnOffset, nb, p.beamHolePitch) },
     ],
   };
 }
@@ -68,13 +73,9 @@ export function liftFrameIssues(
   const n = Math.max(0, Math.floor(p.holeCount));
   if (n > 1 && (n - 1) * p.holePitch > p.bracketLength) out.push('螺丝孔排布超出支架长度');
   const [bl, br] = liftFrameLayout(p, size).beamHoles;
-  const lastL = bl[bl.length - 1];
-  const firstR = br[0];
-  if (lastL !== undefined && firstR !== undefined && lastL >= firstR) {
-    out.push('横梁左右两组螺丝孔重叠，横梁缩不到这么短');
-  }
-  if (bl.length > 0 && p.beamHoleOffset - ((bl.length - 1) * p.beamHolePitch) / 2 < p.columnX / 2) {
-    out.push('横梁螺丝孔落在立柱范围内');
+  if (bl.ys.length > 0) {
+    if (bl.x >= br.x) out.push('横梁左右两组螺丝孔重叠，横梁缩不到这么短');
+    if (p.beamHoleOffset < p.columnX / 2) out.push('横梁螺丝孔落在立柱范围内');
   }
   if (depth >= thickness) out.push(`螺丝孔深 ${depth} 不小于板厚 ${thickness}，会打穿`);
   return out;
@@ -97,7 +98,7 @@ export function defaultLiftFrame(size: Size): LiftFrameParams {
     holeDiameter: 5,
     beam: true,
     beamWidth: 50,
-    beamHoleCount: 1,
+    beamHoleCount: 2,
     beamHoleOffset: 200,
     beamHolePitch: 30,
     beamHoleDiameter: 5,

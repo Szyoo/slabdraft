@@ -268,12 +268,12 @@ function setEdge(f: Feature, v: string) {
           画横梁
         </label>
         {#if f.params.beam}
-          <span class="field-label">横梁螺丝孔（左右各一组，从该侧支架中心向内量）</span>
+          <span class="field-label">横梁螺丝孔（左右各一组，从该侧支架中心向内量；组内沿前后排在横梁上下）</span>
           <div class="grid2">
             <Num label="横梁宽" bind:value={f.params.beamWidth} min={1} />
             <Num label="距支架中心" bind:value={f.params.beamHoleOffset} min={0} />
             <Num label="每组个数" unit="个" bind:value={f.params.beamHoleCount} min={0} />
-            <Num label="组内孔距" bind:value={f.params.beamHolePitch} min={0} />
+            <Num label="组内前后孔距" bind:value={f.params.beamHolePitch} min={0} />
             <Num label="孔径 Ø" bind:value={f.params.beamHoleDiameter} min={0.1} step={0.5} />
           </div>
         {/if}

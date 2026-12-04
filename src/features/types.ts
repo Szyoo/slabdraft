@@ -62,7 +62,7 @@ export interface LiftFrameParams {
   beamWidth: Mm;
   /**
    * 横梁螺丝孔：横梁可伸缩，左右各一组，分别从该侧支架中心线向内量 beamHoleOffset；
-   * 每组 beamHoleCount 个沿横梁方向等距 beamHolePitch，0 个表示不画
+   * 每组 beamHoleCount 个沿前后方向（横跨横梁）等距 beamHolePitch，以横梁中线居中，0 个表示不画
    */
   beamHoleCount: number;
   beamHoleOffset: Mm;
