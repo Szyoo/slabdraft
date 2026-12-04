@@ -6,6 +6,7 @@ import {
   liftFrameIssues,
   liftFrameLayout,
   resolvePlacement,
+  symmetricHoles,
 } from '../../src/features';
 import { outlinePath, straightEdge } from '../../src/geometry/outline';
 import { type Path, toSvgD, transformPath } from '../../src/geometry/path';
@@ -153,27 +154,35 @@ describe('特征', () => {
     expect(featureCallout(f)).toBe('加强筋 600×40');
   });
 
-  it('升降桌架左右对称，螺丝孔沿支架居中', () => {
+  it('升降桌架整体居中对称，按外沿距与孔线定位（Pro/Max 默认）', () => {
     const f = createFeature('liftFrame', size);
     if (f.kind !== 'liftFrame') throw new Error();
     const l = liftFrameLayout(f.params, size);
-    expect(l.brackets.map((b) => b.x)).toEqual([100, 1300]);
-    expect(l.span).toBe(1200);
-    expect([l.brackets[0].y0, l.brackets[0].y1]).toEqual([50, 650]);
-    expect(l.brackets[0].holes).toEqual([110, 270, 430, 590]);
+    // 板宽 1400：外沿距取 1250，两外沿 75 / 1325，支架宽 70，孔线距外沿 15
+    expect(l.span).toBe(1250);
+    expect(l.brackets.map((b) => b.outer)).toEqual([75, 1325]);
+    expect(l.brackets.map((b) => b.x)).toEqual([110, 1290]);
+    expect(l.brackets.map((b) => b.holeX)).toEqual([90, 1310]);
+    // 板深 700：支架总长 575 前后居中
+    expect([l.brackets[0].y0, l.brackets[0].y1]).toEqual([62.5, 637.5]);
+    // 对称孔距 116 / 283 / 543
+    expect(l.brackets[0].holes).toEqual([78.5, 208.5, 292, 408, 491.5, 621.5]);
     expect(l.columnY).toBe(350);
+    // 横梁孔从孔线向内 412.5，每组 2 个前后相距 75
+    expect(l.beamHoles).toEqual([
+      { x: 502.5, ys: [312.5, 387.5] },
+      { x: 897.5, ys: [312.5, 387.5] },
+    ]);
     const [inst] = featureInstances(f, size);
     const kinds = (inst?.extras ?? []).map((e) => e.kind);
-    // 支架 2×4 孔 + 横梁左右各 2 孔
-    expect(kinds.filter((k) => k === 'hole')).toHaveLength(12);
+    expect(kinds.filter((k) => k === 'hole')).toHaveLength(16);
     // 2 支架 + 2 立柱 + 伸缩横梁（两段外管 + 内管）
     expect(kinds.filter((k) => k === 'phantom')).toHaveLength(7);
-    // 横梁孔分别从左右支架中心向内量，组内沿前后方向跨在横梁中线两侧
-    expect(l.beamHoles).toEqual([
-      { x: 300, ys: [335, 365] },
-      { x: 1100, ys: [335, 365] },
-    ]);
     expect(liftFrameIssues(f.params, size, 25, 15)).toEqual([]);
+  });
+
+  it('对称孔距 0 表示中点单孔', () => {
+    expect(symmetricHoles(100, [0, 40])).toEqual([80, 100, 120]);
   });
 
   it('升降桌架尺寸不匹配时给出提示', () => {
@@ -181,12 +190,12 @@ describe('特征', () => {
     if (f.kind !== 'liftFrame') throw new Error();
     f.params.spanMax = 1100;
     const issues = liftFrameIssues(f.params, size, 25, 25);
+    expect(issues).toContain('支架外沿距 1250 超出横梁可调范围 975–1100');
+    expect(issues.some((m) => m.includes('打穿'))).toBe(true);
     f.params.beamHoleOffset = 700;
     expect(liftFrameIssues(f.params, size, 25, 15)).toContain(
       '横梁左右两组螺丝孔重叠，横梁缩不到这么短',
     );
-    expect(issues).toContain('支架中心距 1200 超出横梁可调范围 1000–1100');
-    expect(issues.some((m) => m.includes('打穿'))).toBe(true);
   });
 });
 

@@ -56,3 +56,52 @@ describe('旧文件升级', () => {
     expect(f.placement.y).toEqual({ from: 'front', offset: 380 });
   });
 });
+
+describe('升降桌架旧参数升级', () => {
+  it('中心距与等距孔换算为外沿距与对称孔距', async () => {
+    const { migrateProject } = await import('../../src/model/migrate');
+    const board = createBoard();
+    const old = {
+      span: 1000,
+      spanMin: 1000,
+      spanMax: 1600,
+      bracketLength: 600,
+      bracketWidth: 60,
+      frontGap: 50,
+      columnOffset: 300,
+      holeCount: 4,
+      holePitch: 160,
+      holeDiameter: 5,
+      beamHoleOffset: 200,
+    };
+    const data = {
+      version: 4,
+      boards: [
+        {
+          ...board,
+          features: [
+            {
+              id: 'l',
+              kind: 'liftFrame',
+              face: 'bottom',
+              depth: 15,
+              placement: board.features[0]?.placement,
+              params: old,
+            },
+          ],
+        },
+      ],
+    };
+    const [f] = migrateProject(data).boards[0]?.features ?? [];
+    if (f?.kind !== 'liftFrame') throw new Error();
+    expect(f.params).toMatchObject({
+      span: 1060,
+      spanMin: 1060,
+      spanMax: 1660,
+      holeLineInset: 30,
+      holeSpacings: [480, 160],
+      beamHoleOffset: 200,
+    });
+    expect('frontGap' in f.params).toBe(false);
+  });
+});

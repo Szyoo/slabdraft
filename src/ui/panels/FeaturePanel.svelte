@@ -1,12 +1,14 @@
 <script lang="ts">
 import {
   createFeature,
+  defaultSpan,
   EDGE_CAPABLE,
   edgeOf,
   FEATURE_LABEL,
   type Feature,
   type FeatureKind,
   featureCallout,
+  LIFT_FRAME_PRESETS,
   liftFrameIssues,
   newId,
   placementAxes,
@@ -21,6 +23,17 @@ interface Props {
   selected: string | null;
 }
 let { doc = $bindable(), selected = $bindable() }: Props = $props();
+
+/** 按型号填入桌架参数，外沿距按板宽重新选一个可调范围内的值 */
+function applyPreset(f: Feature, name: string) {
+  const p = LIFT_FRAME_PRESETS[name];
+  if (f.kind !== 'liftFrame' || !p) return;
+  f.params = {
+    ...p,
+    holeSpacings: [...p.holeSpacings],
+    span: defaultSpan(outlineSize(doc).width, p.spanMin, p.spanMax),
+  };
+}
 
 /** 按用途分组的新增按钮 */
 const GROUPS: Array<{ title: string; kinds: FeatureKind[] }> = [
@@ -221,21 +234,62 @@ function setEdge(f: Feature, v: string) {
         </div>
       {:else if f.kind === 'liftFrame'}
         {@const issues = liftFrameIssues(f.params, outlineSize(doc), doc.thickness, f.depth ?? 0)}
-        <span class="field-label">上支架（左右两侧对称）</span>
-        <div class="grid2">
-          <Num label="支架长（前后）" bind:value={f.params.bracketLength} min={1} />
-          <Num label="支架宽" bind:value={f.params.bracketWidth} min={1} />
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="field-label">按型号填入</span>
+          {#each Object.keys(LIFT_FRAME_PRESETS) as name (name)}
+            <button class="btn px-2 py-0.5 text-xs" onclick={() => applyPreset(f, name)}
+              >{name}</button
+            >
+          {/each}
+        </div>
+        <p class="text-xs text-stone-400">整个桌架在板上居中，前后左右对称。</p>
+        <span class="field-label">两侧支架</span>
+        <div class="grid grid-cols-3 gap-2">
           <Num
-            label="两支架中心距（选定）"
+            label="外沿距（选定）"
             bind:value={f.params.span}
             min={f.params.spanMin}
             max={f.params.spanMax}
             step={5}
           />
-          <Num label="支架前端距前边" bind:value={f.params.frontGap} min={0} />
+          <Num label="可调最小" bind:value={f.params.spanMin} min={0} />
+          <Num label="可调最大" bind:value={f.params.spanMax} min={0} />
         </div>
-        <span class="field-label">立柱</span>
         <div class="grid2">
+          <Num label="侧支架总长" bind:value={f.params.bracketLength} min={1} />
+          <Num label="侧支架宽" bind:value={f.params.bracketWidth} min={1} />
+          <Num label="孔线距外沿" bind:value={f.params.holeLineInset} min={0} step={0.5} />
+          <Num label="孔径 Ø" bind:value={f.params.holeDiameter} min={0.1} step={0.5} />
+        </div>
+        <span class="field-label">支架螺丝孔（以支架中点对称，每项为一对孔的间距；0 为中点单孔）</span>
+        <div class="grid grid-cols-3 gap-2">
+          {#each f.params.holeSpacings as _, j (j)}
+            <div class="flex items-end gap-0.5">
+              <Num
+                label="第 {j + 1} 对间距"
+                bind:value={
+                  () => f.params.holeSpacings[j] ?? 0, (v) => (f.params.holeSpacings[j] = v)
+                }
+                min={0}
+                step={0.5}
+              />
+              <button
+                class="btn mb-0.5 px-1 py-0.5 text-xs"
+                title="删除这对孔"
+                onclick={() => f.params.holeSpacings.splice(j, 1)}>✕</button
+              >
+            </div>
+          {/each}
+          <button
+            class="btn self-end text-xs"
+            onclick={() =>
+              f.params.holeSpacings.push(
+                Math.min(f.params.bracketLength - 20, Math.max(0, ...f.params.holeSpacings) + 100),
+              )}>＋ 一对孔</button
+          >
+        </div>
+        <span class="field-label">立柱（在支架中点）</span>
+        <div class="grid grid-cols-3 gap-2">
           <label class="field">
             <span class="field-label">截面</span>
             <select class="input" bind:value={f.params.columnShape}>
@@ -243,7 +297,6 @@ function setEdge(f: Feature, v: string) {
               <option value="round">圆柱</option>
             </select>
           </label>
-          <Num label="立柱中心距支架前端" bind:value={f.params.columnOffset} min={0} />
           {#if f.params.columnShape === 'round'}
             <Num label="直径" bind:value={f.params.columnX} min={1} />
           {:else}
@@ -251,30 +304,20 @@ function setEdge(f: Feature, v: string) {
             <Num label="深（前后）" bind:value={f.params.columnY} min={1} />
           {/if}
         </div>
-        <span class="field-label">支架螺丝孔（每侧，沿支架中心线居中）</span>
-        <div class="grid grid-cols-3 gap-2">
-          <Num label="个数" unit="个" bind:value={f.params.holeCount} min={0} />
-          <Num label="孔距" bind:value={f.params.holePitch} min={0} />
-          <Num label="孔径 Ø" bind:value={f.params.holeDiameter} min={0.1} step={0.5} />
-        </div>
         <label class="flex items-center gap-2 text-sm">
           <input type="checkbox" bind:checked={f.params.beam} />
           画横梁
         </label>
         {#if f.params.beam}
-          <span class="field-label">横梁螺丝孔（左右各一组，从该侧支架中心向内量；组内沿前后排在横梁上下）</span>
+          <span class="field-label">横梁螺丝孔（左右各一组，从该侧支架孔线向内量；组内沿前后排在横梁上下）</span>
           <div class="grid2">
-            <Num label="横梁宽" bind:value={f.params.beamWidth} min={1} />
-            <Num label="距支架中心" bind:value={f.params.beamHoleOffset} min={0} />
+            <Num label="距支架孔线" bind:value={f.params.beamHoleOffset} min={0} step={0.5} />
             <Num label="每组个数" unit="个" bind:value={f.params.beamHoleCount} min={0} />
-            <Num label="组内前后孔距" bind:value={f.params.beamHolePitch} min={0} />
+            <Num label="组内前后孔距" bind:value={f.params.beamHolePitch} min={0} step={0.5} />
             <Num label="孔径 Ø" bind:value={f.params.beamHoleDiameter} min={0.1} step={0.5} />
+            <Num label="横梁宽" bind:value={f.params.beamWidth} min={1} />
           </div>
         {/if}
-        <div class="grid2">
-          <Num label="可调最小中心距" bind:value={f.params.spanMin} min={0} />
-          <Num label="可调最大中心距" bind:value={f.params.spanMax} min={0} />
-        </div>
         {#if issues.length > 0}
           <ul class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
             {#each issues as msg (msg)}<li>⚠ {msg}</li>{/each}

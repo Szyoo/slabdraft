@@ -6,10 +6,14 @@ import type { LiftFrameParams } from './types';
 export interface BracketLayout {
   /** 支架中心线 x */
   x: Mm;
+  /** 支架外沿 x */
+  outer: Mm;
+  /** 支架螺丝孔所在直线 x */
+  holeX: Mm;
   /** 支架前端、后端 y */
   y0: Mm;
   y1: Mm;
-  /** 螺丝孔中心 y */
+  /** 螺丝孔中心 y，由前到后 */
   holes: Mm[];
 }
 
@@ -20,11 +24,11 @@ export interface BeamHoleGroup {
 
 export interface LiftFrameLayout {
   brackets: [BracketLayout, BracketLayout];
-  /** 立柱中心 y */
+  /** 立柱、横梁中线 y（板深中线） */
   columnY: Mm;
-  /** 两支架中心距 */
+  /** 两侧支架外沿距 */
   span: Mm;
-  /** 横梁螺丝孔：左组从左支架量，右组从右支架量；每组同一 x，沿前后方向排 ys */
+  /** 横梁螺丝孔：左组从左支架孔线量，右组从右支架孔线量；每组同一 x，沿前后方向排 ys */
   beamHoles: [BeamHoleGroup, BeamHoleGroup];
 }
 
@@ -33,23 +37,46 @@ function row(c: Mm, n: number, pitch: Mm): Mm[] {
   return Array.from({ length: n }, (_, i) => c + (i - (n - 1) / 2) * pitch);
 }
 
+/** 以 c 为中心的对称孔位：每个间距一对孔，0 为中心单孔；去重后由小到大 */
+export function symmetricHoles(c: Mm, spacings: Mm[]): Mm[] {
+  const ys = spacings.flatMap((s) => (s > 0 ? [c - s / 2, c + s / 2] : [c]));
+  return [...new Set(ys.map((y) => Math.round(y * 1000) / 1000))].sort((a, b) => a - b);
+}
+
+/** 整个桌架在板上居中：左右按外沿距对称，前后以板深中线对称 */
 export function liftFrameLayout(p: LiftFrameParams, size: Size): LiftFrameLayout {
-  const y0 = p.frontGap;
-  const y1 = p.frontGap + p.bracketLength;
-  const n = Math.max(0, Math.floor(p.holeCount));
-  const mid = (y0 + y1) / 2;
-  const holes = row(mid, n, p.holePitch);
-  const mk = (x: Mm): BracketLayout => ({ x, y0, y1, holes });
-  const left = (size.width - p.span) / 2;
-  const right = (size.width + p.span) / 2;
+  const cy = size.depth / 2;
+  const y0 = cy - p.bracketLength / 2;
+  const y1 = cy + p.bracketLength / 2;
+  const holes = symmetricHoles(cy, p.holeSpacings ?? []);
+  const outerL = (size.width - p.span) / 2;
+  const outerR = (size.width + p.span) / 2;
+  const w = p.bracketWidth;
   const nb = p.beam ? Math.max(0, Math.floor(p.beamHoleCount ?? 0)) : 0;
+  const beamYs = row(cy, nb, p.beamHolePitch);
+  const left: BracketLayout = {
+    x: outerL + w / 2,
+    outer: outerL,
+    holeX: outerL + p.holeLineInset,
+    y0,
+    y1,
+    holes,
+  };
+  const right: BracketLayout = {
+    x: outerR - w / 2,
+    outer: outerR,
+    holeX: outerR - p.holeLineInset,
+    y0,
+    y1,
+    holes,
+  };
   return {
-    brackets: [mk(left), mk(right)],
-    columnY: y0 + p.columnOffset,
-    span: right - left,
+    brackets: [left, right],
+    columnY: cy,
+    span: p.span,
     beamHoles: [
-      { x: left + p.beamHoleOffset, ys: row(y0 + p.columnOffset, nb, p.beamHolePitch) },
-      { x: right - p.beamHoleOffset, ys: row(y0 + p.columnOffset, nb, p.beamHolePitch) },
+      { x: left.holeX + p.beamHoleOffset, ys: beamYs },
+      { x: right.holeX - p.beamHoleOffset, ys: beamYs },
     ],
   };
 }
@@ -62,48 +89,53 @@ export function liftFrameIssues(
   depth: Mm,
 ): string[] {
   const out: string[] = [];
-  const { span } = liftFrameLayout(p, size);
-  if (span < p.spanMin || span > p.spanMax) {
-    out.push(`支架中心距 ${span} 超出横梁可调范围 ${p.spanMin}–${p.spanMax}`);
+  const l = liftFrameLayout(p, size);
+  if (p.span < p.spanMin || p.span > p.spanMax) {
+    out.push(`支架外沿距 ${p.span} 超出横梁可调范围 ${p.spanMin}–${p.spanMax}`);
   }
-  if (p.frontGap < 0 || p.frontGap + p.bracketLength > size.depth) {
-    out.push('支架前后超出桌板');
-  }
-  if ((size.width - p.span) / 2 < p.bracketWidth / 2) out.push('支架左右超出桌板');
-  const n = Math.max(0, Math.floor(p.holeCount));
-  if (n > 1 && (n - 1) * p.holePitch > p.bracketLength) out.push('螺丝孔排布超出支架长度');
-  const [bl, br] = liftFrameLayout(p, size).beamHoles;
-  if (bl.ys.length > 0) {
-    if (bl.x >= br.x) out.push('横梁左右两组螺丝孔重叠，横梁缩不到这么短');
-    if (p.beamHoleOffset < p.columnX / 2) out.push('横梁螺丝孔落在立柱范围内');
-  }
+  if (p.span > size.width) out.push('支架左右超出桌板');
+  if (p.bracketLength > size.depth) out.push('支架前后超出桌板');
+  const maxSpacing = Math.max(0, ...(p.holeSpacings ?? []));
+  if (maxSpacing > p.bracketLength) out.push('螺丝孔排布超出支架长度');
+  if (p.holeLineInset < 0 || p.holeLineInset > p.bracketWidth) out.push('支架孔线不在支架宽度内');
+  const [bl, br] = l.beamHoles;
+  if (bl.ys.length > 0 && bl.x >= br.x) out.push('横梁左右两组螺丝孔重叠，横梁缩不到这么短');
   if (depth >= thickness) out.push(`螺丝孔深 ${depth} 不小于板厚 ${thickness}，会打穿`);
   return out;
 }
 
-export function defaultLiftFrame(size: Size): LiftFrameParams {
-  // 常见上支架 550–650 长；板深不够时缩短并取整到 10
-  const bracketLength = Math.max(100, Math.min(600, Math.floor((size.depth - 100) / 10) * 10));
-  return {
-    // 默认支架中心距左右边各 100，再收进可调范围
-    span: Math.min(1600, Math.max(1000, size.width - 200)),
-    bracketLength,
-    bracketWidth: 60,
-    frontGap: Math.round((size.depth - bracketLength) / 2),
+/** 按型号填入的桌架参数（来自厂家安装图） */
+export const LIFT_FRAME_PRESETS: Record<string, Omit<LiftFrameParams, 'span'>> = {
+  'Pro / Max-D / Max': {
+    spanMin: 975,
+    spanMax: 1645,
+    bracketLength: 575,
+    bracketWidth: 70,
+    holeLineInset: 15,
+    holeSpacings: [116, 283, 543],
+    holeDiameter: 5,
     columnShape: 'rect',
     columnX: 70,
-    columnY: 50,
-    columnOffset: Math.round(bracketLength / 2),
-    holeCount: 4,
-    holePitch: 160,
-    holeDiameter: 5,
+    columnY: 70,
     beam: true,
-    beamWidth: 50,
+    beamWidth: 100,
     beamHoleCount: 2,
-    beamHoleOffset: 200,
-    beamHolePitch: 30,
+    beamHoleOffset: 412.5,
+    beamHolePitch: 75,
     beamHoleDiameter: 5,
-    spanMin: 1000,
-    spanMax: 1600,
+  },
+};
+
+/** 外沿距默认取板宽减 150，并收进可调范围 */
+export function defaultSpan(width: Mm, min: Mm, max: Mm): Mm {
+  return Math.min(max, Math.max(min, width - 150));
+}
+
+export function defaultLiftFrame(size: Size): LiftFrameParams {
+  const preset = LIFT_FRAME_PRESETS['Pro / Max-D / Max'] as Omit<LiftFrameParams, 'span'>;
+  return {
+    ...preset,
+    holeSpacings: [...preset.holeSpacings],
+    span: defaultSpan(size.width, preset.spanMin, preset.spanMax),
   };
 }

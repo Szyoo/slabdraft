@@ -41,7 +41,8 @@ function migrateLegacyBoard(data: unknown): Board {
       hasFrame = true;
       const params = defaultLiftFrame(size);
       const inset = leg.placement?.x?.offset;
-      if (inset !== undefined) params.span = size.width - 2 * inset;
+      // 旧桌腿中心距左右边 inset，换算为支架外沿距
+      if (inset !== undefined) params.span = size.width - 2 * inset + params.bracketWidth;
       return [{ ...(f as object), kind: 'liftFrame', face: 'bottom', depth: 15, params }];
     });
     d.version = 3;
@@ -49,6 +50,44 @@ function migrateLegacyBoard(data: unknown): Board {
   if (d.version !== 3) throw new Error(`不支持的文件版本：${String(d.version)}`);
   delete d.version;
   return normalizeBoard(d);
+}
+
+/**
+ * 旧版升降桌架参数：中心距（或支架距左右边）定位、孔在支架中心线上等距排布。
+ * 换算为外沿距、孔线距外沿、对称孔距；新版整体居中，前后位置不再单独设置
+ */
+function upgradeLiftFrame(raw: unknown, size: { width: number; depth: number }) {
+  const old = (raw ?? {}) as Record<string, unknown>;
+  const num = (k: string) => (typeof old[k] === 'number' ? (old[k] as number) : undefined);
+  const base = defaultLiftFrame(size);
+  if (num('holeLineInset') !== undefined) return { ...base, ...old };
+  const w = num('bracketWidth') ?? base.bracketWidth;
+  const inset = num('sideInset');
+  const centerSpan = num('span') ?? (inset !== undefined ? size.width - 2 * inset : undefined);
+  const n = Math.max(0, Math.floor(num('holeCount') ?? 0));
+  const pitch = num('holePitch') ?? 0;
+  const holeSpacings: number[] = [];
+  for (let i = 0; i < Math.floor(n / 2); i++) holeSpacings.push((n - 1 - 2 * i) * pitch);
+  if (n % 2 === 1) holeSpacings.push(0);
+  const {
+    sideInset: _a,
+    frontGap: _b,
+    columnOffset: _c,
+    holeCount: _d,
+    holePitch: _e,
+    ...rest
+  } = old;
+  return {
+    ...base,
+    ...rest,
+    bracketWidth: w,
+    span: centerSpan !== undefined ? centerSpan + w : base.span,
+    spanMin: (num('spanMin') ?? base.spanMin - w) + w,
+    spanMax: (num('spanMax') ?? base.spanMax - w) + w,
+    // 旧版孔在支架中心线上，横梁孔也从支架中心量
+    holeLineInset: w / 2,
+    holeSpacings: n > 0 ? holeSpacings : base.holeSpacings,
+  };
 }
 
 /** 旧的燕尾槽：按两端止位换算成加强筋的长度与中心位置，宽取槽底宽 */
@@ -82,15 +121,7 @@ function normalizeBoard(d: Record<string, unknown>): Board {
   const size = outlineSize(d as unknown as Board);
   // 旧文件的升降桌架缺少新加的参数时补上默认值；燕尾槽改为只记长宽位置的加强筋
   const features = (d.features as Array<Record<string, unknown>>).map((f) => {
-    if (f?.kind === 'liftFrame') {
-      // 旧版用支架距左右边定位，换算成中心距
-      const { sideInset, ...rest } = (f.params ?? {}) as Record<string, unknown>;
-      const params: Record<string, unknown> = { ...defaultLiftFrame(size), ...rest };
-      if (rest.span === undefined && typeof sideInset === 'number') {
-        params.span = size.width - 2 * sideInset;
-      }
-      return { ...f, params };
-    }
+    if (f?.kind === 'liftFrame') return { ...f, params: upgradeLiftFrame(f.params, size) };
     if (f?.kind === 'dovetail') return dovetailToBatten(f, size);
     return f;
   });

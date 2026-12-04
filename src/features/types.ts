@@ -32,40 +32,38 @@ export type BattenFeature = FeatureBase<
   }
 >;
 /**
- * 升降桌架（双立柱）：只在反面视图标出两侧上支架、立柱、横梁的落位与支架螺丝孔。
- * 坐标约定：两侧支架沿前后方向，左右对称；螺丝孔深度取 depth。
+ * 升降桌架（双立柱）：只在反面视图标出两侧支架、立柱、横梁的落位与螺丝孔。
+ * 两侧支架沿前后方向，整体在板上居中、前后左右对称；螺丝孔深度取 depth。
  */
 export interface LiftFrameParams {
-  /** 选定的两支架中心距（在横梁可调范围内取一个值），左右居中 */
+  /** 选定的两侧支架外沿距（在横梁可调范围内取一个值）；整个桌架在板上居中，前后左右对称 */
   span: Mm;
-  /** 上支架长（前后）与宽（左右） */
+  /** 横梁可调范围（两侧支架外沿距） */
+  spanMin: Mm;
+  spanMax: Mm;
+  /** 侧支架总长（前后）与宽（左右） */
   bracketLength: Mm;
   bracketWidth: Mm;
-  /** 支架前端到前边的距离 */
-  frontGap: Mm;
-  /** 立柱截面与位置：columnOffset 为立柱中心到支架前端的距离 */
+  /** 支架螺丝孔所在直线到支架外沿的距离 */
+  holeLineInset: Mm;
+  /** 支架螺丝孔：以支架中点为中心成对对称排布，每项为一对孔的间距，0 表示中点单孔 */
+  holeSpacings: Mm[];
+  holeDiameter: Mm;
+  /** 立柱截面，立柱在支架中点 */
   columnShape: 'rect' | 'round';
   columnX: Mm;
   columnY: Mm;
-  columnOffset: Mm;
-  /** 每侧支架的螺丝孔：沿支架中心线、居中等距 */
-  holeCount: number;
-  holePitch: Mm;
-  holeDiameter: Mm;
-  /** 横梁：连接两立柱，宽 beamWidth */
+  /** 横梁：连接两立柱，宽 beamWidth，在板深中线上 */
   beam: boolean;
   beamWidth: Mm;
   /**
-   * 横梁螺丝孔：横梁可伸缩，左右各一组，分别从该侧支架中心线向内量 beamHoleOffset；
-   * 每组 beamHoleCount 个沿前后方向（横跨横梁）等距 beamHolePitch，以横梁中线居中，0 个表示不画
+   * 横梁螺丝孔：横梁可伸缩，左右各一组，分别从该侧支架孔线向内量 beamHoleOffset；
+   * 每组 beamHoleCount 个沿前后方向等距 beamHolePitch，以横梁中线居中，0 个表示不画
    */
   beamHoleCount: number;
   beamHoleOffset: Mm;
   beamHolePitch: Mm;
   beamHoleDiameter: Mm;
-  /** 横梁可调范围（两支架中心距） */
-  spanMin: Mm;
-  spanMax: Mm;
 }
 export type LiftFrameFeature = FeatureBase<'liftFrame', LiftFrameParams>;
 

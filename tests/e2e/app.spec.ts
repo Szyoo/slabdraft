@@ -49,8 +49,8 @@ test('腰型槽改为开在桌沿，底面加加强筋与升降桌架', async ({
   await page.getByRole('spinbutton', { name: '长 mm', exact: true }).fill('500');
   await expect(sheet).toContainText('加强筋 500×40');
   await page.getByRole('button', { name: '＋升降桌架' }).click();
-  await expect(sheet).toContainText('升降桌架 支架600×60');
-  await page.getByLabel('可调最大中心距').fill('1100');
+  await expect(sheet).toContainText('升降桌架 支架575×70');
+  await page.getByRole('spinbutton', { name: '可调最大 mm', exact: true }).fill('1100');
   await expect(page.getByText('超出横梁可调范围')).toBeVisible();
 });
 
@@ -75,4 +75,19 @@ test('拖动标签调整数值', async ({ page }) => {
   await page.mouse.move(box.x + 25, box.y + box.height / 2, { steps: 4 });
   await page.mouse.up();
   await expect(page.getByLabel('板厚')).toHaveValue('35');
+});
+
+test('升降桌架按型号填入并可增删对称孔', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  await page.getByRole('button', { name: '＋升降桌架' }).click();
+  await page.getByRole('spinbutton', { name: '侧支架总长 mm', exact: true }).fill('500');
+  await expect(sheet).toContainText('升降桌架 支架500×70');
+  await page.getByRole('button', { name: 'Pro / Max-D / Max' }).click();
+  await expect(sheet).toContainText('升降桌架 支架575×70');
+  await expect(sheet).toContainText('412.5');
+  await expect(sheet).toContainText('12×Ø5 深15 螺丝孔');
+  await page.getByRole('button', { name: '＋ 一对孔' }).click();
+  await expect(sheet).toContainText('16×Ø5 深15 螺丝孔');
+  await page.getByTitle('删除这对孔').first().click();
+  await expect(sheet).toContainText('12×Ø5 深15 螺丝孔');
 });

@@ -218,90 +218,89 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     if (f.kind === 'liftFrame') {
       const p = f.params;
       const l = liftFrameLayout(p, size);
-      const [lb, rb] = l.brackets;
-      // 反面视图镜像后，左支架在右侧；从视图左边量到近侧支架中心
-      const xs = [lb.x, rb.x].map((x) => toView({ x, y: 0 }).x).sort((a, b) => a - b);
-      const xa = xs[0] ?? 0;
-      const xb = xs[1] ?? 0;
-      dims.push({ axis: 'x', p1: { x: 0, y: D }, p2: { x: xa, y: lb.y1 }, side: 'above' });
-      dims.push({
-        axis: 'x',
-        p1: { x: xa, y: lb.y1 },
-        p2: { x: xb, y: lb.y1 },
-        side: 'above',
-        text: `${formatMm(l.span)}（可调 ${p.spanMin}–${p.spanMax}）`,
-      });
-      const bx = xa;
-      dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: bx, y: lb.y0 }, side: 'left' });
-      dims.push({ axis: 'y', p1: { x: bx, y: lb.y0 }, p2: { x: bx, y: lb.y1 }, side: 'left' });
-      dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: bx, y: l.columnY }, side: 'left' });
-      const h0 = lb.holes[0];
-      const h1 = lb.holes[lb.holes.length - 1];
-      if (h0 !== undefined && h1 !== undefined) {
-        dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: bx, y: h0 }, side: 'left' });
-        if (lb.holes.length > 1) {
-          dims.push({
-            axis: 'y',
-            p1: { x: bx, y: h0 },
-            p2: { x: bx, y: h1 },
-            side: 'left',
-            text: `${lb.holes.length - 1}×${p.holePitch}=${(lb.holes.length - 1) * p.holePitch}`,
-          });
-        }
-        const n = lb.holes.length * 2;
-        callouts.push({
-          anchor: { x: xb, y: h1 },
-          text: `${n}×Ø${p.holeDiameter} 深${f.depth ?? 0} 螺丝孔`,
-          dir: -1,
-        });
-      }
-      // 横梁螺丝孔：左右两组各自从本侧支架中心量（横梁伸缩，两组间距不固定）
-      let beamAnchor: Point | null = null;
-      for (const [g, bx] of [
-        [l.beamHoles[0], lb.x],
-        [l.beamHoles[1], rb.x],
-      ] as const) {
-        if (g.ys.length === 0) continue;
-        const vb = toView({ x: bx, y: 0 }).x;
-        const vx = toView({ x: g.x, y: 0 }).x;
-        const y0h = g.ys[0] ?? l.columnY;
-        const y1h = g.ys[g.ys.length - 1] ?? l.columnY;
+      const vx = (x: number) => toView({ x, y: 0 }).x;
+      // 反面视图左右镜像；按视图中的左右排序，左右对称，尺寸标在视图左侧那块支架上
+      const sides = l.brackets
+        .map((b, i) => ({ b, g: l.beamHoles[i] as (typeof l.beamHoles)[0] }))
+        .sort((s1, s2) => vx(s1.b.outer) - vx(s2.b.outer));
+      const near = sides[0];
+      const far = sides[1];
+      if (near && far) {
+        const { b: nb } = near;
+        const oa = vx(nb.outer);
+        const ob = vx(far.b.outer);
+        // 上方：板边到支架外沿、两外沿距
+        dims.push({ axis: 'x', p1: { x: 0, y: D }, p2: { x: oa, y: nb.y1 }, side: 'above' });
         dims.push({
           axis: 'x',
-          p1: { x: vb, y: lb.y0 },
-          p2: { x: vx, y: y0h },
-          side: 'below',
-          chain: 'beam-holes',
+          p1: { x: oa, y: nb.y1 },
+          p2: { x: ob, y: nb.y1 },
+          side: 'above',
+          text: `${formatMm(l.span)}（可调 ${p.spanMin}–${p.spanMax}）`,
         });
-        if (!beamAnchor || vx > beamAnchor.x) beamAnchor = { x: vx, y: y1h };
-      }
-      // 每组前后孔距与到前边距离（两组相同，只标一次）
-      const g0 = l.beamHoles[0];
-      const gy0 = g0.ys[0];
-      const gy1 = g0.ys[g0.ys.length - 1];
-      if (gy0 !== undefined && gy1 !== undefined) {
-        const vx = Math.max(...l.beamHoles.map((g) => toView({ x: g.x, y: 0 }).x));
-        dims.push({ axis: 'y', p1: { x: W, y: 0 }, p2: { x: vx, y: gy0 }, side: 'right' });
-        if (g0.ys.length > 1) {
+        // 下方连续尺寸：外沿 → 孔线 → 横梁孔，左右各一段（横梁伸缩，两组间不标）
+        for (const { b, g } of sides) {
+          const o = vx(b.outer);
+          const h = vx(b.holeX);
           dims.push({
-            axis: 'y',
-            p1: { x: vx, y: gy0 },
-            p2: { x: vx, y: gy1 },
-            side: 'right',
-            text:
-              g0.ys.length > 2
-                ? `${g0.ys.length - 1}×${p.beamHolePitch}=${(g0.ys.length - 1) * p.beamHolePitch}`
-                : undefined,
+            axis: 'x',
+            p1: { x: o, y: b.y0 },
+            p2: { x: h, y: b.y0 },
+            side: 'below',
+            chain: 'frame-below',
+          });
+          if (g.ys.length > 0) {
+            dims.push({
+              axis: 'x',
+              p1: { x: h, y: b.y0 },
+              p2: { x: vx(g.x), y: g.ys[0] ?? l.columnY },
+              side: 'below',
+              chain: 'frame-below',
+            });
+          }
+        }
+        // 左侧：前边到支架前端、支架总长、对称孔距
+        const hx = vx(nb.holeX);
+        dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: hx, y: nb.y0 }, side: 'left' });
+        dims.push({ axis: 'y', p1: { x: hx, y: nb.y0 }, p2: { x: hx, y: nb.y1 }, side: 'left' });
+        const hs = nb.holes;
+        for (let i = 0; i < Math.floor(hs.length / 2); i++) {
+          const y0h = hs[i] ?? 0;
+          const y1h = hs[hs.length - 1 - i] ?? 0;
+          dims.push({ axis: 'y', p1: { x: hx, y: y0h }, p2: { x: hx, y: y1h }, side: 'left' });
+        }
+        const top = hs[hs.length - 1];
+        if (top !== undefined) {
+          callouts.push({
+            anchor: { x: vx(far.b.holeX), y: top },
+            text: `${hs.length * 2}×Ø${p.holeDiameter} 深${f.depth ?? 0} 螺丝孔`,
+            dir: -1,
           });
         }
-      }
-      const nb = l.beamHoles[0].ys.length + l.beamHoles[1].ys.length;
-      if (beamAnchor && nb > 0) {
-        callouts.push({
-          anchor: beamAnchor,
-          text: `${nb}×Ø${p.beamHoleDiameter} 深${f.depth ?? 0} 横梁孔`,
-          dir: 1,
-        });
+        // 右侧：横梁孔前后孔距（左右两组相同，标一次）
+        const g = far.g;
+        const gy0 = g.ys[0];
+        const gy1 = g.ys[g.ys.length - 1];
+        if (gy0 !== undefined && gy1 !== undefined) {
+          const gx = vx(g.x);
+          if (g.ys.length > 1) {
+            dims.push({
+              axis: 'y',
+              p1: { x: gx, y: gy0 },
+              p2: { x: gx, y: gy1 },
+              side: 'right',
+              text:
+                g.ys.length > 2
+                  ? `${g.ys.length - 1}×${p.beamHolePitch}=${(g.ys.length - 1) * p.beamHolePitch}`
+                  : undefined,
+            });
+          }
+          callouts.push({
+            anchor: { x: gx, y: gy1 },
+            text: `${g.ys.length * 2}×Ø${p.beamHoleDiameter} 深${f.depth ?? 0} 横梁孔`,
+            dir: 1,
+          });
+        }
       }
     }
     const a = f.array;

@@ -231,7 +231,7 @@ function liftFrameGeometry(f: Feature & { kind: 'liftFrame' }, size: Size): Feat
     for (const y of b.holes) {
       out.push({
         kind: 'hole',
-        path: transformPath(circle(p.holeDiameter / 2), translation(b.x, y)),
+        path: transformPath(circle(p.holeDiameter / 2), translation(b.holeX, y)),
       });
     }
   }
@@ -241,9 +241,8 @@ function liftFrameGeometry(f: Feature & { kind: 'liftFrame' }, size: Size): Feat
     const x1 = rb.x - p.columnX / 2;
     const [hl, hr] = l.beamHoles;
     // 伸缩横梁：两端外管各包住本侧螺丝孔，中间是细一些的内管
-    const reach = Math.max(80, p.beamHoleOffset + 40);
-    const a = lb.x + reach;
-    const b = rb.x - reach;
+    const a = Math.max(x0 + 40, hl.x + 40);
+    const b = Math.min(x1 - 40, hr.x - 40);
     if (x1 > x0 && b - a > 20) {
       out.push({ kind: 'phantom', path: rect((x0 + a) / 2, l.columnY, a - x0, p.beamWidth) });
       out.push({ kind: 'phantom', path: rect((b + x1) / 2, l.columnY, x1 - b, p.beamWidth) });

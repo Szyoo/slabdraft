@@ -88,9 +88,10 @@ describe('图纸', () => {
     expect(sheet.svg.startsWith('<svg')).toBe(true);
     expect(sheet.svg).toContain('书桌 &lt;A&gt;');
     expect(sheet.svg).toContain('加强筋 560×40');
-    expect(sheet.svg).toContain('升降桌架 支架600×60');
-    expect(sheet.svg).toContain('1200（可调 1000–1600）');
-    expect(sheet.svg).toContain('8×Ø5 深15 螺丝孔');
+    expect(sheet.svg).toContain('升降桌架 支架575×70');
+    expect(sheet.svg).toContain('1250（可调 975–1645）');
+    expect(sheet.svg).toContain('12×Ø5 深15 螺丝孔');
+    expect(sheet.svg).toContain('412.5');
     expect(sheet.scale).toBeGreaterThanOrEqual(10);
     expect(sheet.scale).toBeLessThanOrEqual(20);
   });
@@ -149,7 +150,8 @@ describe('项目文件', () => {
     expect(project.version).toBe(4);
     expect(project.boards[0]?.features[0]).toMatchObject({
       kind: 'liftFrame',
-      params: { span: 1160 },
+      // 桌腿中心距左右边 120，换算为支架外沿距 1400 - 240 + 70
+      params: { span: 1230 },
     });
   });
 
