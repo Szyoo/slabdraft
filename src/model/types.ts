@@ -47,6 +47,11 @@ export interface FeatureBase<K extends string, P> {
   kind: K;
   label?: string;
   face: Face;
+  /**
+   * 开在桌沿：参考点落在该边上，形状从边向板内延伸、靠边一侧敞开；
+   * 不设则为板内封闭的槽。仅腰型槽、矩形槽、梯形槽支持。
+   */
+  edge?: Side;
   /** 盲槽深度；贯穿时忽略 */
   depth?: Mm;
   placement: Placement;

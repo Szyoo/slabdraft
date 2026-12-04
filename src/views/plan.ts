@@ -11,11 +11,13 @@ import {
   type ViewFrame,
 } from '../dimension';
 import {
+  dovetailSpan,
+  edgeOf,
   type Feature,
   type FeatureInstance,
   featureCallout,
   featureInstances,
-  rotationOf,
+  placementAxes,
 } from '../features';
 import {
   cornerSize,
@@ -27,13 +29,11 @@ import {
 import {
   type Affine,
   apply,
-  compose,
   ellipse,
   IDENTITY,
   type Path,
   type Point,
   polyline,
-  rotation,
   stadium,
   toSvgD,
   transformPath,
@@ -89,27 +89,15 @@ export function visibleIn(f: Feature, face: PlanFace): boolean {
   return f.face === 'through' || f.face === face;
 }
 
-/** 特征的尺寸是否标在该视图：贯穿特征只标在正面 */
-function dimensionedIn(f: Feature, face: PlanFace): boolean {
-  return f.face === face || (f.face === 'through' && face === 'top');
+/** 特征是否画在该视图：桌腿只在反面视图标出落位 */
+function drawnIn(f: Feature, face: PlanFace): boolean {
+  return f.kind !== 'leg' || face === 'bottom';
 }
 
-/** 引出线起点（局部坐标），落在特征轮廓上 */
-function leaderAnchorLocal(f: Feature): Point {
-  switch (f.kind) {
-    case 'hole': {
-      const r = f.params.diameter / 2;
-      return { x: r * Math.SQRT1_2, y: r * Math.SQRT1_2 };
-    }
-    case 'slot':
-      return { x: 0, y: f.params.width / 2 };
-    case 'rectCut':
-      return { x: 0, y: f.params.height / 2 };
-    case 'channel':
-      return { x: 0, y: f.params.width / 2 };
-    case 'notch':
-      return { x: 0, y: f.params.depth / 2 };
-  }
+/** 特征的尺寸是否标在该视图：贯穿特征只标在正面，桌腿标在反面 */
+function dimensionedIn(f: Feature, face: PlanFace): boolean {
+  if (f.kind === 'leg') return face === 'bottom';
+  return f.face === face || (f.face === 'through' && face === 'top');
 }
 
 function insetLines(doc: SlabDocument, face: PlanFace): Path[] {
@@ -142,17 +130,20 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
   const m = viewAffine(face, W);
   const toView = (p: Point) => apply(m, p);
 
-  const features: DrawnFeature[] = doc.features.map((f) => ({
-    feature: f,
-    visible: visibleIn(f, face),
-    through: f.face === 'through',
-    instances: featureInstances(f, size).map((inst) => ({
-      ...inst,
-      origin: toView(inst.origin),
-      shape: transformPath(inst.shape, m),
-      countersink: inst.countersink ? transformPath(inst.countersink, m) : null,
-    })),
-  }));
+  const features: DrawnFeature[] = doc.features
+    .filter((f) => drawnIn(f, face))
+    .map((f) => ({
+      feature: f,
+      visible: visibleIn(f, face),
+      through: f.face === 'through',
+      instances: featureInstances(f, size).map((inst) => ({
+        ...inst,
+        origin: toView(inst.origin),
+        anchor: toView(inst.anchor),
+        shape: transformPath(inst.shape, m),
+        extras: inst.extras.map((e) => ({ ...e, path: transformPath(e.path, m) })),
+      })),
+    }));
 
   const dims: LinearDim[] = [];
   if (doc.outline.kind === 'circle') {
@@ -175,16 +166,37 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
     const first = df.instances[0];
     if (!first) continue;
     const o = first.origin;
-    const alongX = f.kind !== 'notch' || f.params.side === 'front' || f.params.side === 'back';
-    const alongY = f.kind !== 'notch' || f.params.side === 'left' || f.params.side === 'right';
-    if (alongX) {
+    const axes = placementAxes(f);
+    if (axes.x) {
       // 参考边：右侧定位从右边量，其余从左边量；反面视图镜像后参考边随之换边
       const refX = toView({ x: f.placement.x.from === 'right' ? W : 0, y: 0 }).x;
       dims.push({ axis: 'x', p1: { x: refX, y: D }, p2: o, side: 'above' });
     }
-    if (alongY) {
+    if (axes.y) {
       const refY = f.placement.y.from === 'back' ? D : 0;
       dims.push({ axis: 'y', p1: { x: 0, y: refY }, p2: o, side: 'left' });
+    }
+    if (f.kind === 'dovetail') {
+      // 止位尺寸：槽端到板边
+      const [s0, s1] = dovetailSpan(f, size);
+      if (f.params.direction === 'y') {
+        if (s0 > 0)
+          dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: o.x, y: s0 }, side: 'left' });
+        if (s1 < D)
+          dims.push({ axis: 'y', p1: { x: o.x, y: s1 }, p2: { x: 0, y: D }, side: 'left' });
+      } else {
+        const ends = [s0 > 0 ? [0, s0] : null, s1 < W ? [s1, W] : null];
+        for (const e of ends) {
+          if (!e) continue;
+          const [x1, x2] = e.map((x) => toView({ x: x ?? 0, y: 0 }).x);
+          dims.push({
+            axis: 'x',
+            p1: { x: x1 ?? 0, y: D },
+            p2: { x: x2 ?? 0, y: o.y },
+            side: 'above',
+          });
+        }
+      }
     }
     const a = f.array;
     if (a) {
@@ -213,12 +225,7 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
           });
       }
     }
-    const rot = rotationOf(f);
-    // 镜像是对合变换，再映射一次即回到板面坐标
-    const op = toView(o);
-    const anchor = toView(
-      apply(compose(translation(op.x, op.y), rotation(rot)), leaderAnchorLocal(f)),
-    );
+    const anchor = first.anchor;
     callouts.push({ anchor, text: featureCallout(f), dir: anchor.x > W * 0.75 ? -1 : 1 });
   }
 
@@ -277,21 +284,39 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   for (const p of view.insetLines) svg.path(d(p), 't');
   svg.path(outlineD, 'o');
 
-  // 贯穿缺口：用白色填充切断板边
+  // 贯穿的桌沿槽：用白色填充切断板边
   for (const df of view.features) {
-    if (df.through && df.feature.kind === 'notch') {
+    if (df.through && edgeOf(df.feature)) {
       for (const inst of df.instances) svg.path(d(inst.shape), 'cut');
     }
   }
 
   const inner = new SvgBuilder();
   for (const df of view.features) {
-    const cls = df.visible ? 'f' : 'h';
+    const f = df.feature;
+    const cls = f.kind === 'leg' ? 'p' : df.visible ? 'f' : 'h';
     for (const inst of df.instances) {
       inner.path(d(inst.shape), cls);
-      if (inst.countersink && df.feature.kind === 'hole') {
-        const csSide = df.feature.params.countersink?.side ?? 'top';
-        inner.path(d(inst.countersink), csSide === view.face ? 'f' : 'h');
+      if (f.kind === 'leg') {
+        // 桌腿落位加对角细线，与槽孔区分
+        const h = f.params.sizeX / 2;
+        const v = (f.params.shape === 'round' ? f.params.sizeX : f.params.sizeY) / 2;
+        const r = f.params.shape === 'round' ? Math.SQRT1_2 : 1;
+        const o = inst.origin;
+        for (const s of [-1, 1]) {
+          const a = { x: o.x - h * r, y: o.y - s * v * r };
+          const b = { x: o.x + h * r, y: o.y + s * v * r };
+          inner.path(d(polyline([a, b])), 't');
+        }
+      }
+      for (const e of inst.extras) {
+        if (e.kind === 'countersink' && f.kind === 'hole') {
+          const csSide = f.params.countersink?.side ?? 'top';
+          inner.path(d(e.path), csSide === view.face ? 'f' : 'h');
+        } else if (e.kind === 'dovetailBase' && df.visible) {
+          // 燕尾槽底宽于槽口，从槽口看不到，画虚线
+          inner.path(d(e.path), 'h');
+        }
       }
     }
   }

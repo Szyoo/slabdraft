@@ -90,16 +90,81 @@ describe('特征', () => {
     expect(featureCallout(f)).toBe('6×Ø60 通');
   });
 
-  it('缺口贴在所在边上并朝板内切入', () => {
-    const f = createFeature('notch', size);
-    if (f.kind !== 'notch') throw new Error();
-    f.params = { side: 'left', width: 100, depth: 40, cornerRadius: 0 };
+  it('桌沿矩形槽贴在所在边上并朝板内切入', () => {
+    const f = createFeature('rectCut', size);
+    if (f.kind !== 'rectCut') throw new Error();
+    f.edge = 'left';
+    f.params = { width: 100, height: 40, cornerRadius: 0 };
     f.placement.y = { from: 'front', offset: 200 };
     const [inst] = featureInstances(f, size);
     expect(inst?.origin).toEqual({ x: 0, y: 200 });
     const xs = points(inst?.shape ?? []).map((p) => Math.round(p.x * 1000) / 1000);
     expect(Math.max(...xs)).toBe(40);
     expect(Math.min(...xs)).toBeLessThan(0);
+    expect(featureCallout(f)).toBe('左沿缺口 宽100 深40 通');
+  });
+
+  it('桌沿腰型槽内端为半圆', () => {
+    const f = createFeature('slot', size);
+    if (f.kind !== 'slot') throw new Error();
+    f.edge = 'front';
+    f.params = { length: 50, width: 30 };
+    f.placement.x = { from: 'left', offset: 300 };
+    const [inst] = featureInstances(f, size);
+    const shape = inst?.shape ?? [];
+    expect(shape.filter((s) => s.k === 'A')).toHaveLength(2);
+    const ys = points(shape).map((p) => p.y);
+    // 两段 R15 圆弧在 y=50 相接，即半圆内端
+    expect(Math.max(...ys)).toBeCloseTo(50);
+    expect(ys.some((y) => Math.abs(y - 35) < 1e-9)).toBe(true);
+    expect(Math.min(...ys)).toBeLessThan(0);
+  });
+
+  it('桌沿梯形槽口宽在边上、内侧宽在板内', () => {
+    const f = createFeature('trapezoid', size);
+    if (f.kind !== 'trapezoid') throw new Error();
+    f.edge = 'front';
+    f.params = { width1: 160, width2: 100, height: 60 };
+    f.placement.x = { from: 'left', offset: 700 };
+    const pts = points(featureInstances(f, size)[0]?.shape ?? []);
+    const inner = pts.filter((p) => Math.abs(p.y - 60) < 1e-9).map((p) => p.x);
+    expect(inner.sort((a, b) => a - b)).toEqual([650, 750]);
+    // 两腰延伸到板外，在 y=0 处宽度正好是口宽
+    const outer = pts.filter((p) => p.y < 0);
+    const slope = (160 - 100) / 2 / 60;
+    expect(Math.max(...outer.map((p) => p.x))).toBeCloseTo(780 + slope * 2);
+  });
+
+  it('燕尾槽按止位确定跨度，槽底线宽于槽口', () => {
+    const f = createFeature('dovetail', size);
+    if (f.kind !== 'dovetail') throw new Error();
+    f.placement.x = { from: 'left', offset: 300 };
+    f.params = {
+      ...f.params,
+      direction: 'y',
+      stopStart: 30,
+      stopEnd: 0,
+      openWidth: 30,
+      baseWidth: 40,
+    };
+    const [inst] = featureInstances(f, size);
+    expect(inst?.origin).toEqual({ x: 300, y: 365 });
+    const ys = points(inst?.shape ?? []).map((p) => Math.round(p.y));
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([30, 700]);
+    const baseXs = (inst?.extras ?? []).flatMap((e) => points(e.path).map((p) => Math.round(p.x)));
+    expect([...new Set(baseXs)].sort()).toEqual([280, 320]);
+  });
+
+  it('桌腿四角对称布置', () => {
+    const f = createFeature('leg', size);
+    const pts = featureInstances(f, size).map((i) => i.origin);
+    expect(pts).toEqual([
+      { x: 80, y: 80 },
+      { x: 1320, y: 80 },
+      { x: 1320, y: 620 },
+      { x: 80, y: 620 },
+    ]);
+    expect(featureCallout(f)).toBe('4×桌腿 60×60');
   });
 });
 

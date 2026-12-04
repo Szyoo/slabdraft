@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
-import { DOCUMENT_VERSION, type SlabDocument } from '../model/document';
+import type { SlabDocument } from '../model/document';
+import { migrateDocument } from '../model/migrate';
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -88,7 +89,7 @@ export function exportJson(doc: SlabDocument, name: string) {
   );
 }
 
-/** 读取项目文件，做最基本的结构校验 */
+/** 读取项目文件，旧版本自动升级 */
 export function parseDocument(text: string): SlabDocument {
   let data: unknown;
   try {
@@ -96,11 +97,5 @@ export function parseDocument(text: string): SlabDocument {
   } catch {
     throw new Error('文件不是有效的 JSON');
   }
-  if (!data || typeof data !== 'object') throw new Error('文件内容为空');
-  const d = data as Partial<SlabDocument>;
-  if (d.version !== DOCUMENT_VERSION) throw new Error(`不支持的文件版本：${String(d.version)}`);
-  if (!d.outline || !d.corners || !d.edges || !Array.isArray(d.features) || !d.title) {
-    throw new Error('文件缺少必要字段');
-  }
-  return { ...d, dimensions: d.dimensions ?? [] } as SlabDocument;
+  return migrateDocument(data);
 }

@@ -5,12 +5,14 @@ export const SHEET_STYLE = `
 .sd .o{fill:none;stroke:#000;stroke-width:.5;stroke-linejoin:round;stroke-linecap:round}
 .sd .f{fill:none;stroke:#000;stroke-width:.35;stroke-linejoin:round}
 .sd .h{fill:none;stroke:#000;stroke-width:.25;stroke-dasharray:2.4 1.2}
+.sd .p{fill:none;stroke:#000;stroke-width:.3;stroke-dasharray:3 .6 .5 .6 .5 .6}
 .sd .c{fill:none;stroke:#000;stroke-width:.18;stroke-dasharray:6 1.2 1 1.2}
 .sd .t{fill:none;stroke:#000;stroke-width:.18}
 .sd .fr{fill:none;stroke:#000;stroke-width:.7}
 .sd .cut{fill:#fff;stroke:none}
 .sd .ar{fill:#000;stroke:none}
 .sd .hatch{fill:url(#hatch);stroke:none}
+.sd .hatch2{fill:url(#hatch2);stroke:none}
 .sd text{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",sans-serif;fill:#000}
 .sd .tx{font-size:3px}
 .sd .ts{font-size:2.5px}

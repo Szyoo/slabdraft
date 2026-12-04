@@ -1,4 +1,5 @@
 import { createDocument, type SlabDocument } from '../model/document';
+import { migrateDocument } from '../model/migrate';
 
 const STORAGE_KEY = 'slabdraft:document';
 const HISTORY_LIMIT = 100;
@@ -11,8 +12,7 @@ function loadSaved(): SlabDocument | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const doc = JSON.parse(raw) as SlabDocument;
-    return doc.version === createDocument().version ? doc : null;
+    return migrateDocument(JSON.parse(raw));
   } catch {
     return null;
   }

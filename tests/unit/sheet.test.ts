@@ -46,11 +46,15 @@ describe('平面视图', () => {
 describe('图纸', () => {
   it('生成 SVG 并选出合适比例', () => {
     const doc = createDocument();
-    doc.features = [createFeature('hole', size), createFeature('notch', size)];
+    doc.features = (['hole', 'trapezoid', 'dovetail', 'leg'] as const).map((k) =>
+      createFeature(k, size),
+    );
     doc.title.name = '书桌 <A>';
     const sheet = renderSheet(doc);
     expect(sheet.svg.startsWith('<svg')).toBe(true);
     expect(sheet.svg).toContain('书桌 &lt;A&gt;');
+    expect(sheet.svg).toContain('燕尾槽：口30 底40 深8 筋高25');
+    expect(sheet.svg).toContain('4×桌腿 60×60');
     expect(sheet.scale).toBeGreaterThanOrEqual(10);
     expect(sheet.scale).toBeLessThanOrEqual(20);
   });
@@ -69,7 +73,45 @@ describe('图纸', () => {
   });
 });
 
+describe('桌腿只在反面视图', () => {
+  it('正面不画、反面以双点划线画出并标注', () => {
+    const doc = createDocument();
+    doc.features = [createFeature('leg', size)];
+    expect(buildPlan(doc, 'top').features).toHaveLength(0);
+    const bottom = buildPlan(doc, 'bottom');
+    expect(bottom.features[0]?.instances).toHaveLength(4);
+    expect(bottom.callouts.map((c) => c.text)).toContain('4×桌腿 60×60');
+  });
+});
+
 describe('项目文件', () => {
+  it('v1 的边缘缺口升级为桌沿矩形槽', () => {
+    const v1 = {
+      ...createDocument(),
+      version: 1,
+      features: [
+        {
+          id: 'n1',
+          kind: 'notch',
+          face: 'through',
+          placement: {
+            x: { from: 'center', offset: 0 },
+            y: { from: 'back', offset: 0 },
+            rotation: 0,
+          },
+          params: { side: 'back', width: 120, depth: 50, cornerRadius: 10 },
+        },
+      ],
+    };
+    const doc = parseDocument(JSON.stringify(v1));
+    expect(doc.version).toBe(2);
+    expect(doc.features[0]).toMatchObject({
+      kind: 'rectCut',
+      edge: 'back',
+      params: { width: 120, height: 50, cornerRadius: 10 },
+    });
+  });
+
   it('保存后可以读回', () => {
     const doc = createDocument();
     doc.features = [createFeature('slot', size)];
