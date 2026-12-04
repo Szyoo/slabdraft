@@ -152,3 +152,17 @@ test('一键清空部件尺寸并恢复', async ({ page }) => {
   await page.getByRole('button', { name: '恢复尺寸' }).click();
   await expect(autoDims).toHaveCount(base + 2);
 });
+
+test('尺寸端点可选在其他尺寸的尺寸界线上', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  await page.getByRole('button', { name: '＋尺寸' }).click();
+  // 正面视图板宽尺寸的两条尺寸界线（取中段，避开板角吸附点）
+  const ext = sheet.locator('[data-dim="auto:top/outline:0"] line.t');
+  for (const i of [0, 1]) {
+    const b = await ext.nth(i).boundingBox();
+    if (!b) throw new Error('找不到尺寸界线');
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7);
+  }
+  await expect(page.getByTestId('manual-dim-value')).toHaveText('1400');
+  await expect(page.getByTestId('manual-dim-value')).not.toHaveClass(/amber/);
+});

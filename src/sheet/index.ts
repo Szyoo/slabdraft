@@ -226,7 +226,7 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
     const bx = arrangement === 'row' ? cx : area.x + (area.w - b.w) / 2;
     const by = arrangement === 'row' ? cy + (totalH - b.h) / 2 : cy;
     const vs = new SvgBuilder();
-    drawPlan(vs, v, {
+    const extSnaps = drawPlan(vs, v, {
       ox: bx + v.margin.left,
       oy: by + v.margin.above + v.depth * k,
       k,
@@ -249,6 +249,7 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
             : { kind: 'line', a: P(t.geom.a), b: P(t.geom.b) },
       });
     }
+    for (const t of extSnaps) snaps.push({ face: v.face, key: t.key, geom: t.geom });
     if (arrangement === 'row') cx += b.w + VIEW_GAP;
     else cy += b.h + VIEW_GAP;
   });

@@ -102,6 +102,9 @@ async function pdfAll() {
   const sheets = editor.project.boards.map((b) => exportSheet(b));
   await exportPdf(sheets, editor.project.boards.length > 1 ? projectName : name, exportZoom);
 }
+
+/** 选在尺寸界线上时，端点就是那道尺寸量到的点 */
+const extRef = (key: string) => key.startsWith('ad:') || key.startsWith('md:');
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -200,8 +203,8 @@ async function pdfAll() {
             {
               id: newId(),
               view: a.face,
-              a: { key: a.key, t: a.t },
-              b: { key: b.key, t: b.t },
+              a: { key: a.key, t: extRef(a.key) ? 0 : a.t },
+              b: { key: b.key, t: extRef(b.key) ? 0 : b.t },
               from: paperToBoard(v, a.at),
               to: paperToBoard(v, b.at),
               offset: 0,

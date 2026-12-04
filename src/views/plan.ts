@@ -56,7 +56,9 @@ import {
   drawnIn,
   edgeOpening,
   type PlanFace,
+  type ResolvedDim,
   resolveManual,
+  type SnapGeom,
   type SnapTarget,
   snapTargets,
 } from './snaps';
@@ -69,6 +71,11 @@ const SIDES: Side[] = ['front', 'right', 'back', 'left'];
 export function colorAttr(f: Feature): string {
   const c = f.color;
   return c && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c) ? `style="--c:${c}"` : '';
+}
+
+/** 尺寸界线作吸附线：量水平距离的尺寸界线是竖线，反之是横线；起点即被量的点 */
+function extLine(p: Point, axis: 'x' | 'y'): SnapGeom {
+  return { kind: 'line', a: p, b: axis === 'x' ? { x: p.x, y: p.y + 1 } : { x: p.x + 1, y: p.y } };
 }
 
 interface ManualItem {
@@ -140,6 +147,8 @@ export interface PlanView {
   callouts: Callout[];
   /** 自定义尺寸可吸附的点和线（视图坐标） */
   snaps: SnapTarget[];
+  /** 本视图自定义尺寸的求解结果，按 id */
+  manual: Record<string, ResolvedDim>;
   /** 视图四周需要预留的图纸空间（毫米） */
   margin: Record<DimSide, number>;
 }
@@ -483,20 +492,30 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
 
   // 图上删除过的自带尺寸不再画；标识带上视图，正反面分开删
   const hidden = new Set(doc.hiddenDims ?? []);
+  // 自带尺寸的两条尺寸界线可作自定义尺寸的端点（板面坐标；删掉的也留着，引用它的不散）
+  const dimTargets: SnapTarget[] = [];
   for (let i = dims.length - 1; i >= 0; i--) {
     const d = dims[i];
     if (!d?.key) continue;
     d.key = `${face}/${d.key}`;
+    [d.p1, d.p2].forEach((p, j) => {
+      dimTargets.push({ key: `ad:${d.key}:${j + 1}`, geom: extLine(toView(p), d.axis) });
+    });
     if (hidden.has(d.key)) dims.splice(i, 1);
   }
 
   // 用户添加的尺寸：按引用找回对象上的点或线
   const targets = snapTargets(doc, face);
-  const targetGeom = new Map(targets.map((t) => [t.key, t.geom]));
+  const targetGeom = new Map([...targets, ...dimTargets].map((t) => [t.key, t.geom]));
+  // 依次求出，后加的尺寸可以接在先加的尺寸界线上
+  const resolvedManual: Record<string, ResolvedDim> = {};
   const manual = (doc.dimensions ?? [])
     .filter((md) => md.view === face)
     .map((md) => {
       const r = resolveManual(md, targetGeom);
+      resolvedManual[md.id] = r;
+      targetGeom.set(`md:${md.id}:a`, extLine(r.p1, r.axis));
+      targetGeom.set(`md:${md.id}:b`, extLine(r.p2, r.axis));
       return { md, axis: r.axis, p1: toView(r.p1), p2: toView(r.p2) };
     });
   const autoDims = dims.length;
@@ -568,6 +587,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     features,
     dims: placed,
     snaps: snapsView,
+    manual: resolvedManual,
     callouts,
     margin: {
       above: Math.max(band('above'), calloutPad),
@@ -579,7 +599,9 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
 }
 
 /** 把视图画到图纸上：frame 给出视图原点位置与比例 */
-export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
+/** 画一个视图，返回图上尺寸界线的吸附目标（图纸坐标） */
+export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): SnapTarget[] {
+  const extSnaps: SnapTarget[] = [];
   const paper: Affine = { a: frame.k, b: 0, c: 0, d: -frame.k, e: frame.ox, f: frame.oy };
   const d = (p: Path) => toSvgD(transformPath(p, paper));
   const u = frame.u ?? 1;
@@ -653,6 +675,17 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
     // 自身的尺寸线不算障碍
     const own = new Set(dimSegs[i]);
     const rest = { boxes: obs.boxes, segs: obs.segs.filter((sg) => !own.has(sg)) };
+    // 尺寸界线可作新尺寸的端点
+    const ref = dim.manualId ? `md:${dim.manualId}:` : dim.key ? `ad:${dim.key}:` : null;
+    if (ref) {
+      const ss = dimSegs[i] ?? [];
+      [ss[0], ss[1]].forEach((sg, j) => {
+        if (sg) {
+          const tag = dim.manualId ? (j === 0 ? 'a' : 'b') : String(j + 1);
+          extSnaps.push({ key: `${ref}${tag}`, geom: { kind: 'line', a: sg[0], b: sg[1] } });
+        }
+      });
+    }
     const manualId = dim.manualId ?? (dim.key ? `auto:${dim.key}` : undefined);
     if (!manualId) {
       obs.boxes.push(drawDim(svg, frame, dim, rest));
@@ -730,4 +763,5 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
 
   const bottom = frame.oy + view.margin.below - 3;
   svg.text(frame.ox + (view.width * frame.k) / 2, bottom, view.title, 'tl', 'middle');
+  return extSnaps;
 }

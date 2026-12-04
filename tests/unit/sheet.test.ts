@@ -393,3 +393,50 @@ describe('部件自带尺寸', () => {
     expect(r.filter((s) => s === 'left')).toHaveLength(1);
   });
 });
+
+describe('接在尺寸界线上', () => {
+  it('图上尺寸界线可吸附，引用后跟着那道尺寸量到的点走', () => {
+    const doc = createBoard();
+    const f = createFeature('hole', size);
+    f.placement.x = { from: 'left', offset: 700 };
+    doc.features.push(f);
+    const sheet = renderSheet(doc);
+    const keys = sheet.snaps.map((s) => s.key);
+    expect(keys).toContain('ad:top/outline:0:1');
+    expect(keys).toContain(`ad:top/${f.id}:0:2`);
+    // 从板宽尺寸的左界线量到圆孔定位尺寸的界线
+    const z = { x: 0, y: 0 };
+    doc.dimensions = [
+      {
+        id: 'm1',
+        view: 'top',
+        a: { key: 'ad:top/outline:0:1', t: 0 },
+        b: { key: `ad:top/${f.id}:0:2`, t: 0 },
+        from: z,
+        to: z,
+        offset: 0,
+      },
+      // 接在 m1 的终点上
+      {
+        id: 'm2',
+        view: 'top',
+        a: { key: 'md:m1:b', t: 0 },
+        b: { key: 'ad:top/outline:0:2', t: 0 },
+        from: z,
+        to: z,
+        offset: 0,
+      },
+    ];
+    const plan = buildPlan(doc, 'top');
+    const m1 = plan.manual.m1;
+    const m2 = plan.manual.m2;
+    expect(m1 && manualValue(m1)).toBe(700);
+    expect(m2 && manualValue(m2)).toBe(700);
+    expect(m1?.detached || m2?.detached).toBe(false);
+    f.placement.x.offset = 400;
+    const p2 = buildPlan(doc, 'top');
+    expect(p2.manual.m1 && manualValue(p2.manual.m1)).toBe(400);
+    expect(p2.manual.m2 && manualValue(p2.manual.m2)).toBe(1000);
+    expect(renderSheet(doc).snaps.map((s) => s.key)).toContain('md:m1:b');
+  });
+});

@@ -2,14 +2,17 @@
 import { formatMm } from '../../dimension';
 import type { Board } from '../../model/document';
 import type { ManualDimension } from '../../model/types';
+import { buildPlan } from '../../views/plan';
 import { manualValue, resolveManual, targetMap } from '../../views/snaps';
 
 let { doc = $bindable(), measuring = $bindable(false) }: { doc: Board; measuring: boolean } =
   $props();
 
-const maps = $derived({ top: targetMap(doc, 'top'), bottom: targetMap(doc, 'bottom') });
+// 与图上一致：可引用自带尺寸和先加尺寸的尺寸界线
+const plans = $derived({ top: buildPlan(doc, 'top'), bottom: buildPlan(doc, 'bottom') });
 function resolved(md: ManualDimension) {
-  return resolveManual(md, md.view === 'bottom' ? maps.bottom : maps.top);
+  const face = md.view === 'bottom' ? 'bottom' : 'top';
+  return plans[face].manual[md.id] ?? resolveManual(md, targetMap(doc, face));
 }
 
 function remove(id: string) {
