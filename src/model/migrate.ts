@@ -40,7 +40,8 @@ function migrateLegacyBoard(data: unknown): Board {
       if (hasFrame) return [];
       hasFrame = true;
       const params = defaultLiftFrame(size);
-      params.sideInset = leg.placement?.x?.offset ?? params.sideInset;
+      const inset = leg.placement?.x?.offset;
+      if (inset !== undefined) params.span = size.width - 2 * inset;
       return [{ ...(f as object), kind: 'liftFrame', face: 'bottom', depth: 15, params }];
     });
     d.version = 3;
@@ -50,17 +51,49 @@ function migrateLegacyBoard(data: unknown): Board {
   return normalizeBoard(d);
 }
 
+/** 旧的燕尾槽：按两端止位换算成加强筋的长度与中心位置，宽取槽底宽 */
+function dovetailToBatten(f: Record<string, unknown>, size: { width: number; depth: number }) {
+  const p = (f.params ?? {}) as {
+    direction?: 'x' | 'y';
+    baseWidth?: number;
+    stopStart?: number;
+    stopEnd?: number;
+  };
+  const direction = p.direction === 'x' ? 'x' : 'y';
+  const len = direction === 'y' ? size.depth : size.width;
+  const s0 = Math.max(0, p.stopStart ?? 0);
+  const s1 = len - Math.max(0, p.stopEnd ?? 0);
+  const placement = (f.placement ?? {}) as Record<string, unknown>;
+  const along = { from: direction === 'y' ? 'front' : 'left', offset: (s0 + s1) / 2 };
+  return {
+    ...f,
+    kind: 'batten',
+    face: 'bottom',
+    edge: undefined,
+    placement: { ...placement, [direction]: along, rotation: 0 },
+    params: { direction, length: Math.max(1, s1 - s0), width: p.baseWidth ?? 40 },
+  };
+}
+
 function normalizeBoard(d: Record<string, unknown>): Board {
   if (!d.outline || !d.corners || !d.edges || !Array.isArray(d.features) || !d.title) {
     throw new Error('文件缺少必要字段');
   }
   const size = outlineSize(d as unknown as Board);
-  // 旧文件的升降桌架缺少新加的参数时补上默认值
-  const features = (d.features as Array<Record<string, unknown>>).map((f) =>
-    f?.kind === 'liftFrame'
-      ? { ...f, params: { ...defaultLiftFrame(size), ...(f.params as object) } }
-      : f,
-  );
+  // 旧文件的升降桌架缺少新加的参数时补上默认值；燕尾槽改为只记长宽位置的加强筋
+  const features = (d.features as Array<Record<string, unknown>>).map((f) => {
+    if (f?.kind === 'liftFrame') {
+      // 旧版用支架距左右边定位，换算成中心距
+      const { sideInset, ...rest } = (f.params ?? {}) as Record<string, unknown>;
+      const params: Record<string, unknown> = { ...defaultLiftFrame(size), ...rest };
+      if (rest.span === undefined && typeof sideInset === 'number') {
+        params.span = size.width - 2 * sideInset;
+      }
+      return { ...f, params };
+    }
+    if (f?.kind === 'dovetail') return dovetailToBatten(f, size);
+    return f;
+  });
   return {
     ...d,
     features,

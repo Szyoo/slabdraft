@@ -41,25 +41,17 @@ export function edgeOf(f: Feature): Side | undefined {
   return EDGE_CAPABLE.has(f.kind) ? f.edge : undefined;
 }
 
-/** 定位用到的坐标轴：桌沿特征只取沿边方向，燕尾槽只取横截方向 */
+/** 定位用到的坐标轴：桌沿特征只取沿边方向 */
 export function placementAxes(f: Feature): { x: boolean; y: boolean } {
   const edge = edgeOf(f);
   if (edge)
     return { x: edge === 'front' || edge === 'back', y: edge === 'left' || edge === 'right' };
-  if (f.kind === 'dovetail')
-    return { x: f.params.direction === 'y', y: f.params.direction === 'x' };
   // 升降桌架由自身参数定位
   if (f.kind === 'liftFrame') return { x: false, y: false };
   return { x: true, y: true };
 }
 
 const EDGE_ROTATION: Record<Side, number> = { front: 0, right: 90, back: 180, left: -90 };
-
-/** 燕尾槽沿走向的起止坐标 */
-export function dovetailSpan(f: Feature & { kind: 'dovetail' }, size: Size): [Mm, Mm] {
-  const len = f.params.direction === 'y' ? size.depth : size.width;
-  return [Math.max(0, f.params.stopStart), len - Math.max(0, f.params.stopEnd)];
-}
 
 /** 未展开阵列时的参考点 */
 function baseOrigin(f: Feature, size: Size): Point {
@@ -69,11 +61,6 @@ function baseOrigin(f: Feature, size: Size): Point {
   if (edge === 'back') return { x: c.x, y: size.depth };
   if (edge === 'left') return { x: 0, y: c.y };
   if (edge === 'right') return { x: size.width, y: c.y };
-  if (f.kind === 'dovetail') {
-    const [a, b] = dovetailSpan(f, size);
-    const mid = (a + b) / 2;
-    return f.params.direction === 'y' ? { x: c.x, y: mid } : { x: mid, y: c.y };
-  }
   return c;
 }
 
@@ -151,9 +138,10 @@ export function localShape(f: Feature): Path {
       return trapezoid(f.params.width1, f.params.width2, -f.params.height / 2, f.params.height / 2);
     case 'channel':
       return roundedRect(f.params.length, f.params.width, 0);
+    case 'batten':
+      return roundedRect(f.params.length, f.params.width, 0);
     case 'liftFrame':
-    case 'dovetail':
-      // 按各自布局单独生成，见 featureInstances
+      // 按自身布局单独生成，见 featureInstances
       return [];
   }
 }
@@ -161,7 +149,8 @@ export function localShape(f: Feature): Path {
 export function rotationOf(f: Feature): number {
   const edge = edgeOf(f);
   if (edge) return EDGE_ROTATION[edge];
-  if (f.kind === 'dovetail' || f.kind === 'liftFrame' || f.kind === 'hole') return 0;
+  if (f.kind === 'batten') return f.params.direction === 'y' ? 90 : 0;
+  if (f.kind === 'liftFrame' || f.kind === 'hole') return 0;
   return f.placement.rotation;
 }
 
@@ -190,20 +179,18 @@ function leaderAnchorLocal(f: Feature): Point {
       return { x: 0, y: f.params.width / 2 };
     case 'liftFrame':
       return { x: 0, y: f.params.beam ? f.params.beamWidth / 2 : 0 };
-    case 'dovetail':
-      return f.params.direction === 'y'
-        ? { x: f.params.openWidth / 2, y: 0 }
-        : { x: 0, y: f.params.openWidth / 2 };
+    case 'batten':
+      return { x: f.params.length / 4, y: f.params.width / 2 };
   }
 }
 
 /**
- * 附加线：沉头外圈、燕尾槽底边；升降桌架的支架 / 立柱 / 横梁（双点划线）、
+ * 附加线：沉头外圈；升降桌架的支架 / 立柱 / 横梁（双点划线）、
  * 立柱对角线（细实线）与螺丝孔（可见轮廓）
  */
 export interface FeatureExtra {
   path: Path;
-  kind: 'countersink' | 'dovetailBase' | 'phantom' | 'thin' | 'hole';
+  kind: 'countersink' | 'phantom' | 'thin' | 'hole';
 }
 
 export interface FeatureInstance {
@@ -214,25 +201,6 @@ export interface FeatureInstance {
   extras: FeatureExtra[];
   /** 引出线起点 */
   anchor: Point;
-}
-
-function dovetailGeometry(f: Feature & { kind: 'dovetail' }, origin: Point, size: Size) {
-  const [a, b] = dovetailSpan(f, size);
-  const len = Math.max(0, b - a);
-  const { openWidth, baseWidth, direction } = f.params;
-  const t = compose(translation(origin.x, origin.y), rotation(direction === 'y' ? 90 : 0));
-  const shape = transformPath(roundedRect(len, openWidth, 0), t);
-  const extras: FeatureExtra[] = [-1, 1].map((s) => ({
-    kind: 'dovetailBase',
-    path: transformPath(
-      polyline([
-        { x: -len / 2, y: (s * baseWidth) / 2 },
-        { x: len / 2, y: (s * baseWidth) / 2 },
-      ]),
-      t,
-    ),
-  }));
-  return { shape, extras };
 }
 
 function liftFrameGeometry(f: Feature & { kind: 'liftFrame' }, size: Size): FeatureExtra[] {
@@ -304,11 +272,21 @@ export function featureInstances(f: Feature, size: Size): FeatureInstance[] {
   return instanceOrigins(f, size).map((origin) => {
     const t = compose(translation(origin.x, origin.y), rot);
     const anchor = apply(t, anchorLocal);
-    if (f.kind === 'dovetail') {
-      return { feature: f, origin, anchor, ...dovetailGeometry(f, origin, size) };
-    }
     if (f.kind === 'liftFrame') {
-      return { feature: f, origin, anchor, shape: [], extras: liftFrameGeometry(f, size) };
+      // 引出点落在左支架外侧边上，靠后端
+      const l = liftFrameLayout(f.params, size);
+      const [lb] = l.brackets;
+      const frameAnchor = {
+        x: lb.x - f.params.bracketWidth / 2,
+        y: lb.y1 - Math.min(40, (lb.y1 - lb.y0) / 4),
+      };
+      return {
+        feature: f,
+        origin,
+        anchor: frameAnchor,
+        shape: [],
+        extras: liftFrameGeometry(f, size),
+      };
     }
     return {
       feature: f,
@@ -326,7 +304,7 @@ export const FEATURE_LABEL: Record<FeatureKind, string> = {
   rectCut: '矩形槽',
   trapezoid: '梯形槽',
   channel: '线槽',
-  dovetail: '燕尾槽',
+  batten: '加强筋',
   liftFrame: '升降桌架',
 };
 
@@ -361,8 +339,8 @@ export function featureCallout(f: Feature): string {
     case 'channel':
       s = `线槽 ${f.params.length}×${f.params.width}`;
       break;
-    case 'dovetail':
-      s = `燕尾槽 口${f.params.openWidth}/底${f.params.baseWidth}`;
+    case 'batten':
+      s = `加强筋 ${f.params.length}×${f.params.width}`;
       break;
     case 'liftFrame':
       s = `升降桌架 支架${f.params.bracketLength}×${f.params.bracketWidth}`;
@@ -370,7 +348,7 @@ export function featureCallout(f: Feature): string {
   }
   const n = instanceCount(f);
   if (n > 1) s = `${n}×${s}`;
-  if (f.kind === 'liftFrame') return s;
+  if (f.kind === 'liftFrame' || f.kind === 'batten') return s;
   if (f.face === 'through') s += ' 通';
   else s += ` 深${f.depth ?? 0}`;
   return s;
@@ -424,20 +402,20 @@ export function createFeature(kind: FeatureKind, size: Size): Feature {
         placement: centered,
         params: { length: Math.round(size.width * 0.6), width: 20 },
       };
-    case 'dovetail':
+    case 'batten':
       return {
         ...base,
         kind,
         face: 'bottom',
-        depth: 8,
-        placement: { ...base.placement, x: { from: 'left', offset: Math.round(size.width / 5) } },
+        placement: {
+          ...base.placement,
+          x: { from: 'left', offset: Math.round(size.width / 5) },
+          y: { from: 'center', offset: 0 },
+        },
         params: {
           direction: 'y',
-          openWidth: 30,
-          baseWidth: 40,
-          stopStart: 30,
-          stopEnd: 0,
-          battenHeight: 25,
+          length: Math.max(50, Math.round((size.depth * 0.8) / 10) * 10),
+          width: 40,
         },
       };
     case 'liftFrame':

@@ -25,7 +25,7 @@ let { doc = $bindable(), selected = $bindable() }: Props = $props();
 /** 按用途分组的新增按钮 */
 const GROUPS: Array<{ title: string; kinds: FeatureKind[] }> = [
   { title: '开孔开槽', kinds: ['hole', 'slot', 'rectCut', 'trapezoid', 'channel'] },
-  { title: '底面结构', kinds: ['dovetail', 'liftFrame'] },
+  { title: '底面结构', kinds: ['batten', 'liftFrame'] },
 ];
 const FACES: Array<[Face, string]> = [
   ['through', '贯穿'],
@@ -114,7 +114,7 @@ function setEdge(f: Feature, v: string) {
           <span class="field-label">名称</span>
           <input class="input" bind:value={f.label} placeholder={FEATURE_LABEL[f.kind]} />
         </label>
-        {#if f.kind !== 'liftFrame' && f.kind !== 'dovetail'}
+        {#if f.kind !== 'liftFrame' && f.kind !== 'batten'}
           <label class="field">
             <span class="field-label">所在面</span>
             <select class="input" bind:value={f.face}>
@@ -140,9 +140,9 @@ function setEdge(f: Feature, v: string) {
         </label>
       {/if}
 
-      {#if f.face !== 'through'}
+      {#if f.face !== 'through' && f.kind !== 'batten'}
         <Num
-          label={f.kind === 'dovetail' ? '槽深' : f.kind === 'liftFrame' ? '螺丝孔深' : '深度'}
+          label={f.kind === 'liftFrame' ? '螺丝孔深' : '深度'}
           bind:value={() => f.depth ?? 0, (v) => (f.depth = v)}
           min={0}
           max={doc.thickness}
@@ -207,37 +207,31 @@ function setEdge(f: Feature, v: string) {
           <Num label={edge ? '内侧宽' : '后底宽'} bind:value={f.params.width2} min={0} />
           <Num label={edge ? '切入深' : '高'} bind:value={f.params.height} min={0.1} />
         </div>
-      {:else if f.kind === 'dovetail'}
+      {:else if f.kind === 'batten'}
         <label class="field">
-          <span class="field-label">走向</span>
+          <span class="field-label">方向</span>
           <select class="input" bind:value={f.params.direction}>
-            <option value="y">前后走向（横跨板深）</option>
-            <option value="x">左右走向（横跨板宽）</option>
+            <option value="y">前后方向</option>
+            <option value="x">左右方向</option>
           </select>
         </label>
         <div class="grid2">
-          <Num label="槽口宽（窄）" bind:value={f.params.openWidth} min={0.1} />
-          <Num label="槽底宽（宽）" bind:value={f.params.baseWidth} min={0.1} />
-          <Num
-            label={f.params.direction === 'y' ? '距前边止' : '距左边止'}
-            bind:value={f.params.stopStart}
-            min={0}
-          />
-          <Num
-            label={f.params.direction === 'y' ? '距后边止' : '距右边止'}
-            bind:value={f.params.stopEnd}
-            min={0}
-          />
-          <Num label="加强筋露出高" bind:value={f.params.battenHeight} min={0} />
+          <Num label="长" bind:value={f.params.length} min={1} />
+          <Num label="宽" bind:value={f.params.width} min={1} />
         </div>
-        <p class="text-xs text-stone-400">止位填 0 表示槽通到板边，加强筋从这一端推入。</p>
       {:else if f.kind === 'liftFrame'}
         {@const issues = liftFrameIssues(f.params, outlineSize(doc), doc.thickness, f.depth ?? 0)}
         <span class="field-label">上支架（左右两侧对称）</span>
         <div class="grid2">
           <Num label="支架长（前后）" bind:value={f.params.bracketLength} min={1} />
           <Num label="支架宽" bind:value={f.params.bracketWidth} min={1} />
-          <Num label="支架中心距左右边" bind:value={f.params.sideInset} min={0} />
+          <Num
+            label="两支架中心距（选定）"
+            bind:value={f.params.span}
+            min={f.params.spanMin}
+            max={f.params.spanMax}
+            step={5}
+          />
           <Num label="支架前端距前边" bind:value={f.params.frontGap} min={0} />
         </div>
         <span class="field-label">立柱</span>

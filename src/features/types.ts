@@ -20,20 +20,15 @@ export type TrapezoidFeature = FeatureBase<'trapezoid', { width1: Mm; width2: Mm
 /** 长条线槽 */
 export type ChannelFeature = FeatureBase<'channel', { length: Mm; width: Mm }>;
 /**
- * 燕尾槽（穿带 / 加强筋）：开在反面，沿 direction 方向贯穿或在两端止住。
- * 槽口窄（openWidth）、槽底宽（baseWidth），槽深取 depth。
- * stopStart / stopEnd 为槽两端到左/前边、右/后边的距离，0 表示通到板边。
- * 定位只取横截方向的坐标。battenHeight 为加强筋露出板底的高度，0 表示不画筋。
+ * 加强筋：装在板底的长条，只关心长、宽与位置。
+ * direction 为长度方向，定位取中心。
  */
-export type DovetailFeature = FeatureBase<
-  'dovetail',
+export type BattenFeature = FeatureBase<
+  'batten',
   {
     direction: 'x' | 'y';
-    openWidth: Mm;
-    baseWidth: Mm;
-    stopStart: Mm;
-    stopEnd: Mm;
-    battenHeight: Mm;
+    length: Mm;
+    width: Mm;
   }
 >;
 /**
@@ -41,8 +36,8 @@ export type DovetailFeature = FeatureBase<
  * 坐标约定：两侧支架沿前后方向，左右对称；螺丝孔深度取 depth。
  */
 export interface LiftFrameParams {
-  /** 支架中心线到左 / 右边的距离 */
-  sideInset: Mm;
+  /** 选定的两支架中心距（在横梁可调范围内取一个值），左右居中 */
+  span: Mm;
   /** 上支架长（前后）与宽（左右） */
   bracketLength: Mm;
   bracketWidth: Mm;
@@ -80,7 +75,7 @@ export type Feature =
   | RectCutFeature
   | TrapezoidFeature
   | ChannelFeature
-  | DovetailFeature
+  | BattenFeature
   | LiftFrameFeature;
 export type FeatureKind = Feature['kind'];
 

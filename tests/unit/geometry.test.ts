@@ -137,24 +137,20 @@ describe('特征', () => {
     expect(Math.max(...outer.map((p) => p.x))).toBeCloseTo(780 + slope * 2);
   });
 
-  it('燕尾槽按止位确定跨度，槽底线宽于槽口', () => {
-    const f = createFeature('dovetail', size);
-    if (f.kind !== 'dovetail') throw new Error();
+  it('加强筋按长宽画矩形，前后方向时竖放，定位取中心', () => {
+    const f = createFeature('batten', size);
+    if (f.kind !== 'batten') throw new Error();
     f.placement.x = { from: 'left', offset: 300 };
-    f.params = {
-      ...f.params,
-      direction: 'y',
-      stopStart: 30,
-      stopEnd: 0,
-      openWidth: 30,
-      baseWidth: 40,
-    };
+    f.placement.y = { from: 'front', offset: 350 };
+    f.params = { direction: 'y', length: 600, width: 40 };
     const [inst] = featureInstances(f, size);
-    expect(inst?.origin).toEqual({ x: 300, y: 365 });
-    const ys = points(inst?.shape ?? []).map((p) => Math.round(p.y));
-    expect([Math.min(...ys), Math.max(...ys)]).toEqual([30, 700]);
-    const baseXs = (inst?.extras ?? []).flatMap((e) => points(e.path).map((p) => Math.round(p.x)));
-    expect([...new Set(baseXs)].sort()).toEqual([280, 320]);
+    expect(inst?.origin).toEqual({ x: 300, y: 350 });
+    const ps = points(inst?.shape ?? []);
+    const xs = ps.map((p) => Math.round(p.x));
+    const ys = ps.map((p) => Math.round(p.y));
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([280, 320]);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([50, 650]);
+    expect(featureCallout(f)).toBe('加强筋 600×40');
   });
 
   it('升降桌架左右对称，螺丝孔沿支架居中', () => {

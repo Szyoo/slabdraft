@@ -128,56 +128,6 @@ function drawProfiles(svg: SvgBuilder, doc: Board, x0: number, y0: number, maxW:
     svg.text(x, baseY + 4, `剖面 ${ratioText(k)}`, 'ts', 'start');
     x += w + 6;
   }
-  drawDovetails(svg, doc, x, y0, x0 + maxW - x);
-}
-
-/** 燕尾槽横截面：板、槽与加强筋；相同规格只画一次 */
-function drawDovetails(svg: SvgBuilder, doc: Board, x0: number, y0: number, maxW: number) {
-  const t = doc.thickness;
-  const seen = new Set<string>();
-  let x = x0;
-  const baseY = y0 + BAND_H - 6;
-  for (const f of doc.features) {
-    if (f.kind !== 'dovetail') continue;
-    const { openWidth: a, baseWidth: b, battenHeight: h } = f.params;
-    const dep = Math.min(Math.max(f.depth ?? 0, 0), t);
-    const key = `${a}|${b}|${dep}|${h}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const hh = Math.max(h, 0);
-    const k = detailK(t + hh, BAND_H - 14);
-    const len = Math.max(b * 2.2, a + 2 * t);
-    const label = `燕尾槽：口${a} 底${b} 深${formatMm(dep)}${hh > 0 ? ` 筋高${hh}` : ''}`;
-    const w = Math.max(len * k + 10, textWidth(label, 2.5) + 2);
-    if (x + w > x0 + maxW) break;
-    // 板底在 y=0，筋露出部分在下方；整体上移筋高，避免压到底边文字
-    const by = baseY - hh * k;
-    const P = (px: number, py: number) => `${fmt(x + px * k)} ${fmt(by - py * k)}`;
-    const c = len / 2;
-    const groove = [
-      [c - a / 2, 0],
-      [c - b / 2, dep],
-      [c + b / 2, dep],
-      [c + a / 2, 0],
-    ] as const;
-    const board = `M${P(0, 0)}L${groove.map(([px, py]) => P(px, py)).join('L')}L${P(len, 0)}L${P(len, t)}L${P(0, t)}Z`;
-    svg.path(board, 'hatch');
-    svg.path(board, 'o');
-    if (hh > 0) {
-      const batten = `M${groove.map(([px, py]) => P(px, py)).join('L')}L${P(c + a / 2, -hh)}L${P(c - a / 2, -hh)}Z`;
-      svg.path(batten, 'hatch2');
-      svg.path(batten, 'o');
-    }
-    const right = x + len * k;
-    const dx = right + 3;
-    svg.line(right + 0.8, by, dx + 1, by, 't');
-    svg.line(right + 0.8, by - t * k, dx + 1, by - t * k, 't');
-    svg.line(dx, by, dx, by - t * k, 't');
-    svg.text(dx + 3, by - (t * k) / 2 + 1, formatMm(t), 'ts', 'start');
-    svg.text(x, y0 + 4, label, 'ts', 'start');
-    svg.text(x, baseY + 4, `剖面 ${ratioText(k)}`, 'ts', 'start');
-    x += w + 6;
-  }
 }
 
 function drawTitleBlock(svg: SvgBuilder, doc: Board, x: number, y: number, scale: number) {

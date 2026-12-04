@@ -80,14 +80,14 @@ describe('图纸', () => {
 
   it('生成 SVG 并选出合适比例', () => {
     const doc = createBoard();
-    doc.features = (['hole', 'trapezoid', 'dovetail', 'liftFrame'] as const).map((k) =>
+    doc.features = (['hole', 'trapezoid', 'batten', 'liftFrame'] as const).map((k) =>
       createFeature(k, size),
     );
     doc.title.name = '书桌 <A>';
     const sheet = renderSheet(doc);
     expect(sheet.svg.startsWith('<svg')).toBe(true);
     expect(sheet.svg).toContain('书桌 &lt;A&gt;');
-    expect(sheet.svg).toContain('燕尾槽：口30 底40 深8 筋高25');
+    expect(sheet.svg).toContain('加强筋 560×40');
     expect(sheet.svg).toContain('升降桌架 支架600×60');
     expect(sheet.svg).toContain('1200（可调 1000–1600）');
     expect(sheet.svg).toContain('8×Ø5 深15 螺丝孔');
@@ -114,7 +114,7 @@ describe('升降桌架只在反面视图', () => {
     const doc = createBoard();
     const f = createFeature('liftFrame', size);
     if (f.kind !== 'liftFrame') throw new Error();
-    f.params.sideInset = 150;
+    f.params.span = 1100;
     doc.features = [f];
     expect(buildPlan(doc, 'top').features).toHaveLength(0);
     const bottom = buildPlan(doc, 'bottom');
@@ -149,7 +149,7 @@ describe('项目文件', () => {
     expect(project.version).toBe(4);
     expect(project.boards[0]?.features[0]).toMatchObject({
       kind: 'liftFrame',
-      params: { sideInset: 120 },
+      params: { span: 1160 },
     });
   });
 

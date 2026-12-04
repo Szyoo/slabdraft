@@ -14,11 +14,11 @@ import {
   placeDims,
   type Segment,
   segHitsBox,
+  segsCross,
   tierCount,
   type ViewFrame,
 } from '../dimension';
 import {
-  dovetailSpan,
   edgeOf,
   type Feature,
   type FeatureInstance,
@@ -105,9 +105,9 @@ export function visibleIn(f: Feature, face: PlanFace): boolean {
   return f.face === 'through' || f.face === face;
 }
 
-/** 特征是否画在该视图：升降桌架只在反面视图标出落位 */
+/** 特征是否画在该视图：升降桌架、加强筋装在板底，只画在反面视图 */
 function drawnIn(f: Feature, face: PlanFace): boolean {
-  return f.kind !== 'liftFrame' || face === 'bottom';
+  return (f.kind !== 'liftFrame' && f.kind !== 'batten') || face === 'bottom';
 }
 
 /** 特征的尺寸是否标在该视图：贯穿特征只标在正面，桌腿标在反面 */
@@ -296,28 +296,6 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         });
       }
     }
-    if (f.kind === 'dovetail') {
-      // 止位尺寸：槽端到板边
-      const [s0, s1] = dovetailSpan(f, size);
-      if (f.params.direction === 'y') {
-        if (s0 > 0)
-          dims.push({ axis: 'y', p1: { x: 0, y: 0 }, p2: { x: o.x, y: s0 }, side: 'left' });
-        if (s1 < D)
-          dims.push({ axis: 'y', p1: { x: o.x, y: s1 }, p2: { x: 0, y: D }, side: 'left' });
-      } else {
-        const ends = [s0 > 0 ? [0, s0] : null, s1 < W ? [s1, W] : null];
-        for (const e of ends) {
-          if (!e) continue;
-          const [x1, x2] = e.map((x) => toView({ x: x ?? 0, y: 0 }).x);
-          dims.push({
-            axis: 'x',
-            p1: { x: x1 ?? 0, y: D },
-            p2: { x: x2 ?? 0, y: o.y },
-            side: 'above',
-          });
-        }
-      }
-    }
     const a = f.array;
     // 桌沿开口的阵列已体现在连续尺寸里
     if (a && !edge) {
@@ -460,9 +438,6 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
         if (e.kind === 'countersink' && f.kind === 'hole') {
           const csSide = f.params.countersink?.side ?? 'top';
           inner.path(d(e.path), csSide === view.face ? 'f' : 'h');
-        } else if (e.kind === 'dovetailBase' && df.visible) {
-          // 燕尾槽底宽于槽口，从槽口看不到，画虚线
-          inner.path(d(e.path), 'h');
         } else if (e.kind === 'phantom') {
           inner.path(d(e.path), 'p');
         } else if (e.kind === 'thin') {
@@ -548,8 +523,13 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
         const q = boxAt(elbow, dx);
         if (!inside(q)) continue;
         const end = { x: elbow.x + dx * w, y: elbow.y };
+        // 引出斜线每穿过一条线记 1，尽量少穿线
+        const crossings = obs.segs.filter((sg) => segsCross([a, elbow], sg)).length;
         const n =
-          collision(q, obs) + (leaderHits([a, elbow]) ? 5 : 0) + (leaderHits([elbow, end]) ? 5 : 0);
+          collision(q, obs) +
+          crossings +
+          (leaderHits([a, elbow]) ? 5 : 0) +
+          (leaderHits([elbow, end]) ? 5 : 0);
         if (!best || n < best.n) best = { elbow, dx, n };
         if (n === 0) break search;
       }

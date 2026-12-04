@@ -105,8 +105,8 @@ export function toPaper(f: ViewFrame, p: Point): Point {
 
 function arrow(svg: SvgBuilder, tip: Point, dx: number, dy: number) {
   // dx, dy：箭头指向的单位方向
-  const L = 2.5;
-  const W = 0.7;
+  const L = 1.8;
+  const W = 0.4;
   const bx = tip.x - dx * L;
   const by = tip.y - dy * L;
   svg.path(
@@ -150,6 +150,16 @@ export function segHitsBox([p, q]: Segment, b: Box): boolean {
     }
   }
   return t0 < t1;
+}
+
+/** 两线段是否相交（不含端点相接） */
+export function segsCross([a, b]: Segment, [c, d]: Segment): boolean {
+  const o = (p: Point, q: Point, r: Point) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const d1 = o(a, b, c);
+  const d2 = o(a, b, d);
+  const d3 = o(c, d, a);
+  const d4 = o(c, d, b);
+  return d1 * d2 < -1e-9 && d3 * d4 < -1e-9;
 }
 
 const PAD = 0.6;
@@ -284,6 +294,8 @@ export function drawLeader(
   const end = { x: elbow.x + (toRight ? width : -width), y: elbow.y };
   svg.line(anchor.x, anchor.y, elbow.x, elbow.y, 't');
   svg.line(elbow.x, elbow.y, end.x, end.y, 't');
-  svg.raw(`<circle class="ar" cx="${fmt(anchor.x)}" cy="${fmt(anchor.y)}" r=".45"/>`);
+  // 起点画小箭头指向特征轮廓（不用圆点，免得看成孔）
+  const len = Math.hypot(anchor.x - elbow.x, anchor.y - elbow.y) || 1;
+  arrow(svg, anchor, (anchor.x - elbow.x) / len, (anchor.y - elbow.y) / len);
   svg.text(toRight ? elbow.x + 0.5 : end.x + 0.5, elbow.y - 0.8, text, 'tx', 'start');
 }

@@ -40,8 +40,8 @@ export function liftFrameLayout(p: LiftFrameParams, size: Size): LiftFrameLayout
   const mid = (y0 + y1) / 2;
   const holes = row(mid, n, p.holePitch);
   const mk = (x: Mm): BracketLayout => ({ x, y0, y1, holes });
-  const left = p.sideInset;
-  const right = size.width - p.sideInset;
+  const left = (size.width - p.span) / 2;
+  const right = (size.width + p.span) / 2;
   const nb = p.beam ? Math.max(0, Math.floor(p.beamHoleCount ?? 0)) : 0;
   return {
     brackets: [mk(left), mk(right)],
@@ -69,7 +69,7 @@ export function liftFrameIssues(
   if (p.frontGap < 0 || p.frontGap + p.bracketLength > size.depth) {
     out.push('支架前后超出桌板');
   }
-  if (p.sideInset < p.bracketWidth / 2) out.push('支架左右超出桌板');
+  if ((size.width - p.span) / 2 < p.bracketWidth / 2) out.push('支架左右超出桌板');
   const n = Math.max(0, Math.floor(p.holeCount));
   if (n > 1 && (n - 1) * p.holePitch > p.bracketLength) out.push('螺丝孔排布超出支架长度');
   const [bl, br] = liftFrameLayout(p, size).beamHoles;
@@ -85,7 +85,8 @@ export function defaultLiftFrame(size: Size): LiftFrameParams {
   // 常见上支架 550–650 长；板深不够时缩短并取整到 10
   const bracketLength = Math.max(100, Math.min(600, Math.floor((size.depth - 100) / 10) * 10));
   return {
-    sideInset: 100,
+    // 默认支架中心距左右边各 100，再收进可调范围
+    span: Math.min(1600, Math.max(1000, size.width - 200)),
     bracketLength,
     bracketWidth: 60,
     frontGap: Math.round((size.depth - bracketLength) / 2),
