@@ -493,6 +493,35 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
 
   // 图上删除过的自带尺寸不再画；标识带上视图，正反面分开删
   const hidden = new Set(doc.hiddenDims ?? []);
+  // 自带尺寸贴着对象画：单道的设置优先，其次部件“尺寸贴着部件画”
+  const byId = new Map(doc.features.map((f) => [f.id, f]));
+  const nearOf = (key: string): 'a' | 'b' | 'auto' | null => {
+    const own = doc.dimNear?.[key];
+    if (own) return own === 'out' ? null : own;
+    const id = key.slice(key.indexOf('/') + 1).split(':')[0] ?? '';
+    return byId.get(id)?.dimNear ? 'auto' : null;
+  };
+  const placeNear = (d: LinearDim, n: 'a' | 'b' | 'auto' | null) => {
+    if (!n) return;
+    const perp = d.axis === 'x' ? 'y' : 'x';
+    const lim = d.axis === 'x' ? D : W;
+    // 基准取部件上的点；量起的板边点挪到同一高度，尺寸界线不必横穿整块板
+    const ref = d.p2[perp];
+    const onEdge = (v: number) => Math.abs(v) < 1e-6 || Math.abs(v - lim) < 1e-6;
+    if (onEdge(d.p1[perp]) && !onEdge(ref)) d.p1 = { ...d.p1, [perp]: ref };
+    const toward = ref > lim / 2 ? 'low' : 'high';
+    const side: DimSide =
+      d.axis === 'x'
+        ? n === 'a' || (n === 'auto' && toward === 'high')
+          ? 'above'
+          : 'below'
+        : n === 'a' || (n === 'auto' && toward === 'low')
+          ? 'left'
+          : 'right';
+    d.near = true;
+    d.side = side;
+    d.nearRef = ref;
+  };
   // 自带尺寸的两条尺寸界线可作自定义尺寸的端点（板面坐标；删掉的也留着，引用它的不散）
   const dimTargets: SnapTarget[] = [];
   for (let i = dims.length - 1; i >= 0; i--) {
@@ -502,7 +531,11 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     [d.p1, d.p2].forEach((p, j) => {
       dimTargets.push({ key: `ad:${d.key}:${j + 1}`, geom: extLine(toView(p), d.axis) });
     });
-    if (hidden.has(d.key)) dims.splice(i, 1);
+    if (hidden.has(d.key)) {
+      dims.splice(i, 1);
+      continue;
+    }
+    placeNear(d, nearOf(d.key));
   }
 
   // 用户添加的尺寸：按引用找回对象上的点或线

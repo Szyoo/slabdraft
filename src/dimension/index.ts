@@ -50,23 +50,20 @@ export function formatMm(v: number): string {
  */
 export function placeDims(dims: LinearDim[]): PlacedDim[] {
   const seen = new Set<string>();
-  const groups = new Map<string, { side: DimSide; chain: boolean; dims: LinearDim[] }>();
+  const groups = new Map<string, { side: string; chain: boolean; dims: LinearDim[] }>();
   let n = 0;
   const out: PlacedDim[] = [];
   for (const d of dims) {
     const v = dimValue(d);
     if (v < 0.05) continue;
-    // 贴着对象的不占板外的层
-    if (d.near) {
-      out.push({ ...d, tier: 0 });
-      continue;
-    }
     const a = d.axis === 'x' ? Math.min(d.p1.x, d.p2.x) : Math.min(d.p1.y, d.p2.y);
-    const key = `${d.side}|${formatMm(a)}|${formatMm(v)}|${d.text ?? ''}|${d.chain ?? ''}`;
+    // 贴着对象的按基准线分组，在那里另起层，不占板外的层
+    const sk = d.near ? `near|${d.side}|${formatMm(d.nearRef ?? 0)}` : d.side;
+    const key = `${sk}|${formatMm(a)}|${formatMm(v)}|${d.text ?? ''}|${d.chain ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const gk = d.chain ? `${d.side}|${d.chain}` : `#${n++}`;
-    const g = groups.get(gk) ?? { side: d.side, chain: !!d.chain, dims: [] };
+    const gk = d.chain ? `${sk}|${d.chain}` : `#${n++}`;
+    const g = groups.get(gk) ?? { side: sk, chain: !!d.chain, dims: [] };
     g.dims.push(d);
     groups.set(gk, g);
   }
@@ -74,7 +71,7 @@ export function placeDims(dims: LinearDim[]): PlacedDim[] {
     const vs = g.dims.flatMap((d) => (d.axis === 'x' ? [d.p1.x, d.p2.x] : [d.p1.y, d.p2.y]));
     return Math.max(...vs) - Math.min(...vs);
   };
-  const bySide = new Map<DimSide, Array<{ chain: boolean; dims: LinearDim[] }>>();
+  const bySide = new Map<string, Array<{ chain: boolean; dims: LinearDim[] }>>();
   for (const g of groups.values()) {
     const list = bySide.get(g.side) ?? [];
     list.push(g);
@@ -213,7 +210,7 @@ function dimGeometry(f: ViewFrame, d: PlacedDim): DimGeometry {
   const off = (DIM_GAP + d.tier * DIM_STEP) * u;
   const GAP = GAP0 * u;
   const EXT = EXT0 * u;
-  const near = NEAR_GAP * u;
+  const near = (NEAR_GAP + d.tier * DIM_STEP) * u;
   if (d.axis === 'x') {
     const ref = d.nearRef !== undefined ? toPaper(f, { x: 0, y: d.nearRef }).y : undefined;
     const y = d.near
@@ -278,8 +275,14 @@ export function drawDim(
   const u = f.u ?? 1;
   const tw = textWidth(text, 3 * u);
   const fits = g.hi - g.lo >= tw + u;
+  // 贴着对象的长尺寸，文字还可沿线错开，避开穿过的线
+  const inside =
+    fits && d.near
+      ? [0.3, 0.7, 0.2, 0.8].filter((k) => (g.hi - g.lo) * Math.min(k, 1 - k) >= tw / 2 + u)
+      : [];
   const along = [
     ...(fits ? [(g.lo + g.hi) / 2] : []),
+    ...inside.map((k) => g.lo + (g.hi - g.lo) * k),
     g.hi + 1.5 * u + tw / 2,
     g.lo - 1.5 * u - tw / 2,
     g.hi + 2.5 * u + tw * 1.5,
@@ -297,7 +300,11 @@ export function drawDim(
   for (const inner of [false, true]) {
     for (const c of along) {
       const q = boxOf(c, inner);
-      const n = collision(q, obs, u);
+      // 贴着对象的尺寸，文字跑到板外视为冲突
+      const out =
+        d.near &&
+        (q.l < f.ox || q.r > f.ox + f.width * f.k || q.t < f.oy - f.depth * f.k || q.b > f.oy);
+      const n = collision(q, obs, u) + (out ? 20 : 0);
       if (!best || n < best.n) best = { c, inner, q, n };
       if (n === 0) break;
     }

@@ -189,6 +189,16 @@ const extRef = (key: string) => key.startsWith('ad:') || key.startsWith('md:');
         bind:zoom
         bind:measuring
         onmovedim={(id) => {
+          if (id.startsWith('auto:')) {
+            // 自带尺寸：板外 → 贴着一侧 → 另一侧 → 板外
+            const key = id.slice(5);
+            const cur = editor.board.dimNear?.[key];
+            const f = editor.board.features.find((x) => key.includes(`/${x.id}:`));
+            const next =
+              cur === 'a' ? 'b' : cur === 'b' ? 'out' : cur === 'out' ? 'a' : f?.dimNear ? 'out' : 'a';
+            editor.board.dimNear = { ...editor.board.dimNear, [key]: next };
+            return;
+          }
           const order = [undefined, 'a', 'b'] as const;
           editor.board.dimensions = editor.board.dimensions.map((d) =>
             d.id === id ? { ...d, near: order[(order.indexOf(d.near) + 1) % 3] } : d,

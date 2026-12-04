@@ -131,6 +131,16 @@ function showDims(f: Feature) {
     doc.hiddenDims = doc.hiddenDims.filter((k) => !k.includes(`/${f.id}:`));
   }
 }
+
+/** 部件尺寸整体贴着画或排到板外，清掉单道的设置 */
+function setNear(f: Feature, on: boolean) {
+  f.dimNear = on || undefined;
+  if (doc.dimNear) {
+    doc.dimNear = Object.fromEntries(
+      Object.entries(doc.dimNear).filter(([k]) => !k.includes(`/${f.id}:`)),
+    );
+  }
+}
 </script>
 
 <section class="panel">
@@ -199,6 +209,17 @@ function showDims(f: Feature) {
           >
         {/if}
       </div>
+
+      {#if !f.hideDims}
+        <label class="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={!!f.dimNear}
+            onchange={(e) => setNear(f, e.currentTarget.checked)}
+          />
+          尺寸贴着部件画（不排到板外）
+        </label>
+      {/if}
 
       {#if !edge && !f.hideDims}
         <label class="field">

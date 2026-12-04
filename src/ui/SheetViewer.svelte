@@ -319,7 +319,7 @@ function onPointerUp(e: PointerEvent) {
   <div
     class="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 p-1 text-sm shadow"
   >
-    {#if selectedDim && !measuring && !selectedDim.startsWith('auto:')}
+    {#if selectedDim && !measuring}
       <button
         class="btn px-2 py-0.5"
         onclick={() => selectedDim && onmovedim?.(selectedDim)}

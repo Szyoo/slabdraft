@@ -52,6 +52,8 @@ export interface FeatureBase<K extends string, P> {
   dimSide?: 'left' | 'right';
   /** 图上不标这个部件的自带尺寸 */
   hideDims?: boolean;
+  /** 这个部件的自带尺寸贴着部件画，不排到板外 */
+  dimNear?: boolean;
   face: Face;
   /**
    * 开在桌沿：参考点落在该边上，形状从边向板内延伸、靠边一侧敞开；

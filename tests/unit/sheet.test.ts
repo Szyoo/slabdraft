@@ -482,3 +482,39 @@ describe('贴着对象的尺寸', () => {
     expect(ys[0]).toBe(ys[1]);
   });
 });
+
+describe('自带尺寸贴着部件画', () => {
+  it('部件整体贴着画，单道可改回板外或换侧', () => {
+    const doc = createBoard();
+    const f = createFeature('hole', size);
+    f.placement.x = { from: 'left', offset: 350 };
+    f.placement.y = { from: 'back', offset: 60 };
+    doc.features.push(f);
+    const mine = () => buildPlan(doc, 'top').dims.filter((d) => d.key?.startsWith(`top/${f.id}:`));
+    expect(mine().every((d) => !d.near)).toBe(true);
+    f.dimNear = true;
+    const near = mine();
+    expect(near.every((d) => d.near)).toBe(true);
+    // 横向定位尺寸画在孔的高度、朝板中间一侧，从左边量起的点挪到同一高度
+    const x = near.find((d) => d.axis === 'x');
+    expect(x?.side).toBe('below');
+    expect(x?.nearRef).toBe(640);
+    expect(x?.p1.y).toBe(640);
+    doc.dimNear = { [`top/${f.id}:0`]: 'out' };
+    expect(mine().find((d) => d.key === `top/${f.id}:0`)?.near).toBeFalsy();
+    doc.dimNear = { [`top/${f.id}:0`]: 'a' };
+    expect(mine().find((d) => d.key === `top/${f.id}:0`)?.side).toBe('above');
+  });
+
+  it('同一处贴着画的几道尺寸分层排开', () => {
+    const doc = createBoard();
+    const f = createFeature('liftFrame', size);
+    f.dimNear = true;
+    doc.features.push(f);
+    const svg = renderSheet(doc);
+    expect(svg.svg).toContain('575');
+    const plan = buildPlan(doc, 'bottom');
+    const ys = plan.dims.filter((d) => d.near && d.axis === 'y' && d.side === 'right');
+    expect(new Set(ys.map((d) => d.tier)).size).toBeGreaterThan(2);
+  });
+});
