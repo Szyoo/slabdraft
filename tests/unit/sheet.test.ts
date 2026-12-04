@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { placeDims } from '../../src/dimension';
-import { parseDocument } from '../../src/export';
+import { parseProject } from '../../src/export';
 import { createFeature } from '../../src/features';
-import { createDocument } from '../../src/model/document';
+import { createBoard, createProject } from '../../src/model/document';
 import { profileGroups, renderSheet } from '../../src/sheet';
 import { buildPlan } from '../../src/views/plan';
 
 const size = { width: 1400, depth: 700 };
 
 describe('标注', () => {
+  it('连续尺寸共用一层，且比等长的总尺寸靠里', () => {
+    const placed = placeDims([
+      { axis: 'x', p1: { x: 0, y: 0 }, p2: { x: 1000, y: 0 }, side: 'below' },
+      { axis: 'x', p1: { x: 0, y: 0 }, p2: { x: 400, y: 0 }, side: 'below', chain: 'c' },
+      { axis: 'x', p1: { x: 400, y: 0 }, p2: { x: 1000, y: 0 }, side: 'below', chain: 'c' },
+    ]);
+    expect(placed.map((d) => d.tier)).toEqual([0, 0, 1]);
+  });
+
   it('去重并按长度分层', () => {
     const placed = placeDims([
       { axis: 'x', p1: { x: 0, y: 0 }, p2: { x: 500, y: 0 }, side: 'above' },
@@ -23,7 +32,7 @@ describe('标注', () => {
 
 describe('平面视图', () => {
   it('反面视图镜像，右侧定位从反面看在左侧', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     const f = createFeature('hole', size);
     f.face = 'bottom';
     f.placement = {
@@ -43,9 +52,34 @@ describe('平面视图', () => {
   });
 });
 
+describe('桌沿开口的连续尺寸', () => {
+  it('沿后边依次标出板端、开口与间隔', () => {
+    const doc = createBoard();
+    doc.outline = { kind: 'rect', width: 1200, depth: 750 };
+    const t = createFeature('trapezoid', { width: 1200, depth: 750 });
+    if (t.kind !== 'trapezoid') throw new Error();
+    t.params = { width1: 60, width2: 50, height: 10 };
+    t.placement.x = { from: 'left', offset: 300 };
+    t.array = { countX: 2, countY: 1, pitchX: 400, pitchY: 0 };
+    doc.features = [t];
+    const chain = buildPlan(doc, 'top')
+      .dims.filter((d) => d.chain === 'edge-back')
+      .map((d) => Math.abs(d.p2.x - d.p1.x));
+    expect(chain).toEqual([270, 60, 340, 60, 470]);
+  });
+});
+
 describe('图纸', () => {
+  it('不画反面视图时只有正面', () => {
+    const doc = createBoard();
+    doc.showBottom = false;
+    const svg = renderSheet(doc).svg;
+    expect(svg).toContain('正面');
+    expect(svg).not.toContain('反面（仰视）');
+  });
+
   it('生成 SVG 并选出合适比例', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     doc.features = (['hole', 'trapezoid', 'dovetail', 'liftFrame'] as const).map((k) =>
       createFeature(k, size),
     );
@@ -62,14 +96,14 @@ describe('图纸', () => {
   });
 
   it('A3 比 A4 比例更大', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     const a4 = renderSheet(doc).scale;
     doc.title.paper = 'A3';
     expect(renderSheet(doc).scale).toBeLessThan(a4);
   });
 
   it('相同剖面的边合并', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     doc.edges.front = { kind: 'roundTop', r: 5 };
     expect(profileGroups(doc).map((g) => g.label)).toEqual(['前边', '后/左/右边']);
   });
@@ -77,7 +111,7 @@ describe('图纸', () => {
 
 describe('升降桌架只在反面视图', () => {
   it('正面不画，反面镜像后标注近侧支架', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     const f = createFeature('liftFrame', size);
     if (f.kind !== 'liftFrame') throw new Error();
     f.params.sideInset = 150;
@@ -95,7 +129,7 @@ describe('升降桌架只在反面视图', () => {
 describe('项目文件', () => {
   it('v2 的桌腿升级为升降桌架', () => {
     const v2 = {
-      ...createDocument(),
+      ...createBoard(),
       version: 2,
       features: [
         {
@@ -111,14 +145,17 @@ describe('项目文件', () => {
         },
       ],
     };
-    const doc = parseDocument(JSON.stringify(v2));
-    expect(doc.version).toBe(3);
-    expect(doc.features[0]).toMatchObject({ kind: 'liftFrame', params: { sideInset: 120 } });
+    const project = parseProject(JSON.stringify(v2));
+    expect(project.version).toBe(4);
+    expect(project.boards[0]?.features[0]).toMatchObject({
+      kind: 'liftFrame',
+      params: { sideInset: 120 },
+    });
   });
 
   it('v1 的边缘缺口升级为桌沿矩形槽', () => {
     const v1 = {
-      ...createDocument(),
+      ...createBoard(),
       version: 1,
       features: [
         {
@@ -134,23 +171,27 @@ describe('项目文件', () => {
         },
       ],
     };
-    const doc = parseDocument(JSON.stringify(v1));
-    expect(doc.version).toBe(3);
-    expect(doc.features[0]).toMatchObject({
+    const project = parseProject(JSON.stringify(v1));
+    expect(project.boards).toHaveLength(1);
+    expect(project.boards[0]?.showBottom).toBe(true);
+    expect(project.boards[0]?.features[0]).toMatchObject({
       kind: 'rectCut',
       edge: 'back',
       params: { width: 120, height: 50, cornerRadius: 10 },
     });
   });
 
-  it('保存后可以读回', () => {
-    const doc = createDocument();
-    doc.features = [createFeature('slot', size)];
-    expect(parseDocument(JSON.stringify(doc))).toEqual(doc);
+  it('多块桌板的项目保存后可以读回', () => {
+    const project = createProject();
+    const second = createBoard();
+    second.showBottom = false;
+    second.features = [createFeature('slot', size)];
+    project.boards.push(second);
+    expect(parseProject(JSON.stringify(project))).toEqual(project);
   });
 
   it('拒绝无效文件', () => {
-    expect(() => parseDocument('{')).toThrow('JSON');
-    expect(() => parseDocument('{"version":99}')).toThrow('版本');
+    expect(() => parseProject('{')).toThrow('JSON');
+    expect(() => parseProject('{"version":99}')).toThrow('版本');
   });
 });

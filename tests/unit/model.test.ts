@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { mirrorX } from '../../src/geometry/mirror';
-import { createDocument } from '../../src/model/document';
+import { createBoard } from '../../src/model/document';
 
 describe('数据模型', () => {
   it('新建图纸有默认外形与四角', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     expect(doc.corners).toHaveLength(4);
     expect(doc.outline.kind).toBe('rect');
   });

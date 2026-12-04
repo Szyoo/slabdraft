@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
-import type { SlabDocument } from '../model/document';
-import { migrateDocument } from '../model/migrate';
+import type { Board, Project } from '../model/document';
+import { migrateProject } from '../model/migrate';
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -11,7 +11,7 @@ function download(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function baseName(doc: SlabDocument): string {
+export function baseName(doc: Board): string {
   const name = doc.title.name.trim() || 'slabdraft';
   return name.replace(/[\\/:*?"<>|]/g, '_');
 }
@@ -63,39 +63,39 @@ export async function exportPng(
 }
 
 /**
- * PDF：以 300 dpi 位图嵌入。图纸含中文，jsPDF 内置字体不支持中文，
+ * PDF：每块桌板一页，以 300 dpi 位图嵌入。图纸含中文，jsPDF 内置字体不支持中文，
  * 矢量导出需要嵌入整套中文字体，体积过大，暂用位图保证显示正确。
  */
 export async function exportPdf(
-  svg: string,
-  paper: { width: number; height: number },
+  sheets: Array<{ svg: string; paper: { width: number; height: number } }>,
   name: string,
 ) {
-  const canvas = await rasterize(svg, paper, 300);
-  const landscape = paper.width > paper.height;
-  const pdf = new jsPDF({
-    orientation: landscape ? 'landscape' : 'portrait',
-    unit: 'mm',
-    format: [paper.width, paper.height],
-  });
-  pdf.addImage(canvas, 'PNG', 0, 0, paper.width, paper.height, undefined, 'FAST');
-  pdf.save(`${name}.pdf`);
+  let pdf: jsPDF | null = null;
+  for (const { svg, paper } of sheets) {
+    const canvas = await rasterize(svg, paper, 300);
+    const orientation = paper.width > paper.height ? 'landscape' : 'portrait';
+    const format: [number, number] = [paper.width, paper.height];
+    if (!pdf) pdf = new jsPDF({ orientation, unit: 'mm', format });
+    else pdf.addPage(format, orientation);
+    pdf.addImage(canvas, 'PNG', 0, 0, paper.width, paper.height, undefined, 'FAST');
+  }
+  pdf?.save(`${name}.pdf`);
 }
 
-export function exportJson(doc: SlabDocument, name: string) {
+export function exportJson(project: Project, name: string) {
   download(
-    new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }),
+    new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }),
     `${name}.slabdraft.json`,
   );
 }
 
 /** 读取项目文件，旧版本自动升级 */
-export function parseDocument(text: string): SlabDocument {
+export function parseProject(text: string): Project {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     throw new Error('文件不是有效的 JSON');
   }
-  return migrateDocument(data);
+  return migrateProject(data);
 }

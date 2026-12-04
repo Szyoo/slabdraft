@@ -10,7 +10,7 @@ import {
 import { outlinePath, straightEdge } from '../../src/geometry/outline';
 import { type Path, toSvgD, transformPath } from '../../src/geometry/path';
 import { profileInset, profilePath } from '../../src/geometry/profile';
-import { createDocument } from '../../src/model/document';
+import { createBoard } from '../../src/model/document';
 
 const size = { width: 1400, depth: 700 };
 
@@ -32,7 +32,7 @@ describe('路径变换', () => {
 
 describe('外形', () => {
   it('矩形圆角与倒角', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     doc.corners = [
       { kind: 'radius', r: 50 },
       { kind: 'chamfer', c: 20 },
@@ -50,7 +50,7 @@ describe('外形', () => {
   });
 
   it('角部尺寸超过半边长时限幅', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     doc.corners = [
       { kind: 'radius', r: 9999 },
       { kind: 'square' },
@@ -61,7 +61,7 @@ describe('外形', () => {
   });
 
   it('圆形没有直边', () => {
-    const doc = createDocument();
+    const doc = createBoard();
     doc.outline = { kind: 'circle', diameter: 800 };
     expect(straightEdge(doc, 'front')).toBeNull();
     expect(points(outlinePath(doc))).toContainEqual({ x: 800, y: 400 });

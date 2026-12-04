@@ -1,4 +1,4 @@
-import type { SlabDocument } from '../model/document';
+import type { Board } from '../model/document';
 import type { Corner, Mm, Side } from '../model/types';
 import { ellipse, type Path, type Point, stadium, transformPath, translation } from './path';
 
@@ -8,13 +8,13 @@ export interface Size {
 }
 
 /** 外形包围盒尺寸 */
-export function outlineSize(doc: Pick<SlabDocument, 'outline'>): Size {
+export function outlineSize(doc: Pick<Board, 'outline'>): Size {
   const o = doc.outline;
   if (o.kind === 'circle') return { width: o.diameter, depth: o.diameter };
   return { width: o.width, depth: o.depth };
 }
 
-export function hasCorners(doc: Pick<SlabDocument, 'outline'>): boolean {
+export function hasCorners(doc: Pick<Board, 'outline'>): boolean {
   return doc.outline.kind === 'rect';
 }
 
@@ -27,7 +27,7 @@ export function cornerSize(c: Corner, size: Size): Mm {
 }
 
 /** 板外形路径（板面坐标，逆时针） */
-export function outlinePath(doc: Pick<SlabDocument, 'outline' | 'corners'>): Path {
+export function outlinePath(doc: Pick<Board, 'outline' | 'corners'>): Path {
   const size = outlineSize(doc);
   const { width: w, depth: d } = size;
   const o = doc.outline;
@@ -66,7 +66,7 @@ export function outlinePath(doc: Pick<SlabDocument, 'outline' | 'corners'>): Pat
  * 圆形、椭圆没有直边，返回 null。
  */
 export function straightEdge(
-  doc: Pick<SlabDocument, 'outline' | 'corners'>,
+  doc: Pick<Board, 'outline' | 'corners'>,
   side: Side,
 ): [Point, Point] | null {
   const size = outlineSize(doc);

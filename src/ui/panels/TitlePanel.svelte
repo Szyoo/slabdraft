@@ -1,8 +1,8 @@
 <script lang="ts">
-import type { SlabDocument } from '../../model/document';
+import type { Board } from '../../model/document';
 import Num from '../Num.svelte';
 
-let { doc = $bindable() }: { doc: SlabDocument } = $props();
+let { doc = $bindable() }: { doc: Board } = $props();
 </script>
 
 <section class="panel">
@@ -27,6 +27,10 @@ let { doc = $bindable() }: { doc: SlabDocument } = $props();
         <option value="A4">A4 横向</option>
         <option value="A3">A3 横向</option>
       </select>
+    </label>
+    <label class="col-span-2 flex items-center gap-2 text-sm">
+      <input type="checkbox" bind:checked={doc.showBottom} />
+      图纸上画反面视图
     </label>
     <label class="field col-span-2">
       <span class="field-label">备注</span>

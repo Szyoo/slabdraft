@@ -52,3 +52,26 @@ test('腰型槽改为开在桌沿，底面加燕尾槽与升降桌架', async ({
   await page.getByLabel('支架中心距左右边').fill('300');
   await expect(page.getByText('超出横梁可调范围')).toBeVisible();
 });
+
+test('新增桌板与隐藏反面视图', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  await page.getByRole('button', { name: '＋ 桌板' }).click();
+  await page.getByLabel('名称').last().fill('侧柜面板');
+  await expect(page.getByRole('button', { name: '侧柜面板' })).toBeVisible();
+  await page.getByLabel('图纸上画反面视图').uncheck();
+  await expect(sheet).not.toContainText('反面（仰视）');
+  await page.getByRole('button', { name: '桌板 1' }).click();
+  await expect(sheet).toContainText('反面（仰视）');
+  await expect(page.getByRole('button', { name: /导出 PDF（2 页）/ })).toBeVisible();
+});
+
+test('拖动标签调整数值', async ({ page }) => {
+  const label = page.locator('span.cursor-ew-resize', { hasText: '板厚' });
+  const box = await label.boundingBox();
+  if (!box) throw new Error('找不到板厚标签');
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 25, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByLabel('板厚')).toHaveValue('35');
+});

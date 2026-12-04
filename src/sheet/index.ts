@@ -1,7 +1,7 @@
 import { formatMm } from '../dimension';
 import { fmt, type Path, toSvgD, transformPath } from '../geometry/path';
 import { profileInset, profilePath, profileText } from '../geometry/profile';
-import type { SlabDocument } from '../model/document';
+import type { Board } from '../model/document';
 import type { EdgeProfile, Side, TitleBlock } from '../model/types';
 import { buildPlan, drawPlan, type PlanView } from '../views/plan';
 import { esc, SHEET_STYLE, SvgBuilder, textWidth } from './svg';
@@ -71,7 +71,7 @@ export function chooseLayout(
 const SIDE_NAME: Record<Side, string> = { front: '前', right: '右', back: '后', left: '左' };
 
 /** 相同剖面的边合并为一组 */
-export function profileGroups(doc: SlabDocument): Array<{ label: string; profile: EdgeProfile }> {
+export function profileGroups(doc: Board): Array<{ label: string; profile: EdgeProfile }> {
   if (doc.outline.kind !== 'rect') return [{ label: '周边', profile: doc.edges.front }];
   const groups: Array<{ sides: Side[]; profile: EdgeProfile }> = [];
   for (const side of ['front', 'back', 'left', 'right'] as Side[]) {
@@ -96,7 +96,7 @@ function ratioText(k: number): string {
   return k >= 1 ? `${fmt(k)}:1` : `1:${fmt(1 / k)}`;
 }
 
-function drawProfiles(svg: SvgBuilder, doc: SlabDocument, x0: number, y0: number, maxW: number) {
+function drawProfiles(svg: SvgBuilder, doc: Board, x0: number, y0: number, maxW: number) {
   const t = doc.thickness;
   const k = detailK(t, BAND_H - 14);
   let x = x0;
@@ -132,7 +132,7 @@ function drawProfiles(svg: SvgBuilder, doc: SlabDocument, x0: number, y0: number
 }
 
 /** 燕尾槽横截面：板、槽与加强筋；相同规格只画一次 */
-function drawDovetails(svg: SvgBuilder, doc: SlabDocument, x0: number, y0: number, maxW: number) {
+function drawDovetails(svg: SvgBuilder, doc: Board, x0: number, y0: number, maxW: number) {
   const t = doc.thickness;
   const seen = new Set<string>();
   let x = x0;
@@ -180,7 +180,7 @@ function drawDovetails(svg: SvgBuilder, doc: SlabDocument, x0: number, y0: numbe
   }
 }
 
-function drawTitleBlock(svg: SvgBuilder, doc: SlabDocument, x: number, y: number, scale: number) {
+function drawTitleBlock(svg: SvgBuilder, doc: Board, x: number, y: number, scale: number) {
   const tb = doc.title;
   svg.rect(x, y, TITLE_W, TITLE_H, 'fr');
   const cols = [0, 18, 90, 108, TITLE_W];
@@ -209,7 +209,7 @@ function drawTitleBlock(svg: SvgBuilder, doc: SlabDocument, x: number, y: number
   cell(3, 3, 'mm');
 }
 
-export function renderSheet(doc: SlabDocument): SheetResult {
+export function renderSheet(doc: Board): SheetResult {
   const paper = PAPER[doc.title.paper];
   const inner = {
     x: MARGIN,
@@ -219,7 +219,9 @@ export function renderSheet(doc: SlabDocument): SheetResult {
   };
   const area = { x: inner.x + 4, y: inner.y + 4, w: inner.w - 8, h: inner.h - BAND_H - 8 };
 
-  const views = [buildPlan(doc, 'top'), buildPlan(doc, 'bottom')];
+  const views = doc.showBottom
+    ? [buildPlan(doc, 'top'), buildPlan(doc, 'bottom')]
+    : [buildPlan(doc, 'top')];
   const { scale, arrangement } = chooseLayout(views, area);
   const k = 1 / scale;
   const boxes = views.map((v) => viewBox(v, k));

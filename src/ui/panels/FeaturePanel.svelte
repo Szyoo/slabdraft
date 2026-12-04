@@ -12,12 +12,12 @@ import {
   placementAxes,
 } from '../../features';
 import { outlineSize } from '../../geometry/outline';
-import type { SlabDocument } from '../../model/document';
+import type { Board } from '../../model/document';
 import type { Face, Side } from '../../model/types';
 import Num from '../Num.svelte';
 
 interface Props {
-  doc: SlabDocument;
+  doc: Board;
   selected: string | null;
 }
 let { doc = $bindable(), selected = $bindable() }: Props = $props();

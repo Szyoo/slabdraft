@@ -1,11 +1,11 @@
 <script lang="ts">
 import { outlineSize } from '../../geometry/outline';
-import type { SlabDocument } from '../../model/document';
+import type { Board } from '../../model/document';
 import type { Corner, Outline, Side } from '../../model/types';
 import Num from '../Num.svelte';
 import ProfileEdit from './ProfileEdit.svelte';
 
-let { doc = $bindable() }: { doc: SlabDocument } = $props();
+let { doc = $bindable() }: { doc: Board } = $props();
 
 const OUTLINES: Array<[Outline['kind'], string]> = [
   ['rect', '矩形'],

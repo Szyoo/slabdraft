@@ -1,20 +1,23 @@
 <script lang="ts">
 import { Editor } from '../editor/store.svelte';
-import { baseName, exportJson, exportPdf, exportPng, exportSvg, parseDocument } from '../export';
+import { baseName, exportJson, exportPdf, exportPng, exportSvg, parseProject } from '../export';
 import { renderSheet } from '../sheet';
+import BoardTabs from './BoardTabs.svelte';
 import FeaturePanel from './panels/FeaturePanel.svelte';
 import ShapePanel from './panels/ShapePanel.svelte';
 import TitlePanel from './panels/TitlePanel.svelte';
+import SheetViewer from './SheetViewer.svelte';
 
 const editor = new Editor();
-const sheet = $derived(renderSheet(editor.doc));
+const sheet = $derived(renderSheet(editor.board));
 let message = $state<{ kind: 'error' | 'info'; text: string } | null>(null);
 let busy = $state(false);
 let fileInput: HTMLInputElement;
 
-// 文档变化后防抖记入历史并自动保存
+// 项目变化后防抖记入历史并自动保存
 $effect(() => {
-  JSON.stringify(editor.doc);
+  JSON.stringify(editor.project);
+  editor.active;
   const timer = setTimeout(() => editor.record(), 400);
   return () => clearTimeout(timer);
 });
@@ -43,13 +46,13 @@ async function openFile(e: Event) {
   input.value = '';
   if (!file) return;
   await run(async () => {
-    editor.replace(parseDocument(await file.text()));
+    editor.replace(parseProject(await file.text()));
     flash('info', `已打开 ${file.name}`);
   });
 }
 
 function newDoc() {
-  if (confirm('新建会清空当前图纸（可撤销），继续吗？')) editor.reset();
+  if (confirm('新建会清空当前项目的所有桌板（可撤销），继续吗？')) editor.reset();
 }
 
 function onKey(e: KeyboardEvent) {
@@ -61,7 +64,14 @@ function onKey(e: KeyboardEvent) {
   else editor.undo();
 }
 
-const name = $derived(baseName(editor.doc));
+const name = $derived(baseName(editor.board));
+const projectName = $derived(baseName(editor.project.boards[0] ?? editor.board));
+
+/** 导出全部桌板为多页 PDF */
+async function pdfAll() {
+  const sheets = editor.project.boards.map((b) => renderSheet(b));
+  await exportPdf(sheets, editor.project.boards.length > 1 ? projectName : name);
+}
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -71,7 +81,7 @@ const name = $derived(baseName(editor.doc));
     <h1 class="mr-2 text-base font-bold tracking-tight">SlabDraft</h1>
     <button class="btn" onclick={newDoc}>新建</button>
     <button class="btn" onclick={() => fileInput.click()}>打开</button>
-    <button class="btn" onclick={() => exportJson(editor.doc, name)}>保存</button>
+    <button class="btn" onclick={() => exportJson(editor.project, projectName)}>保存</button>
     <input
       bind:this={fileInput}
       type="file"
@@ -87,11 +97,13 @@ const name = $derived(baseName(editor.doc));
       >重做</button
     >
     <span class="flex-1"></span>
-    <span class="text-xs text-stone-500">比例 1:{sheet.scale} · {editor.doc.title.paper}</span>
+    <span class="text-xs text-stone-500">比例 1:{sheet.scale} · {editor.board.title.paper}</span>
     <button
       class="btn btn-primary"
       disabled={busy}
-      onclick={() => run(() => exportPdf(sheet.svg, sheet.paper, name))}>导出 PDF</button
+      title={editor.project.boards.length > 1 ? '全部桌板，每块一页' : ''}
+      onclick={() => run(pdfAll)}
+      >导出 PDF{editor.project.boards.length > 1 ? `（${editor.project.boards.length} 页）` : ''}</button
     >
     <button
       class="btn"
@@ -117,14 +129,13 @@ const name = $derived(baseName(editor.doc));
       class="w-full shrink-0 border-stone-200 bg-white md:w-96 md:overflow-y-auto md:border-r"
       aria-label="参数"
     >
-      <ShapePanel bind:doc={editor.doc} />
-      <FeaturePanel bind:doc={editor.doc} bind:selected={editor.selectedFeature} />
-      <TitlePanel bind:doc={editor.doc} />
+      <BoardTabs {editor} />
+      <ShapePanel bind:doc={editor.board} />
+      <FeaturePanel bind:doc={editor.board} bind:selected={editor.selectedFeature} />
+      <TitlePanel bind:doc={editor.board} />
     </aside>
-    <main class="order-first min-h-0 flex-1 overflow-auto p-3 md:order-none md:p-6">
-      <div class="sheet mx-auto max-w-6xl bg-white shadow-md" data-testid="sheet">
-        {@html sheet.svg}
-      </div>
+    <main class="order-first min-h-0 flex-1 md:order-none">
+      <SheetViewer svg={sheet.svg} />
     </main>
   </div>
 </div>

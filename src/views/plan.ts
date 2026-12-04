@@ -1,4 +1,5 @@
 import {
+  type Box,
   DIM_GAP,
   DIM_STEP,
   type DimSide,
@@ -42,7 +43,7 @@ import {
   translation,
 } from '../geometry/path';
 import { profileInset } from '../geometry/profile';
-import type { SlabDocument } from '../model/document';
+import type { Board } from '../model/document';
 import type { Side } from '../model/types';
 import { SvgBuilder, textWidth } from '../sheet/svg';
 
@@ -81,6 +82,13 @@ export interface PlanView {
   margin: Record<DimSide, number>;
 }
 
+/** 桌沿开口在板边处的宽度 */
+function edgeOpening(f: Feature): number {
+  if (f.kind === 'slot' || f.kind === 'rectCut') return f.params.width;
+  if (f.kind === 'trapezoid') return f.params.width1;
+  return 0;
+}
+
 /** 正面视图沿用板面坐标；反面视图从下往上看，左右镜像 */
 function viewAffine(face: PlanFace, width: number): Affine {
   return face === 'bottom' ? { a: -1, b: 0, c: 0, d: 1, e: width, f: 0 } : IDENTITY;
@@ -102,7 +110,7 @@ function dimensionedIn(f: Feature, face: PlanFace): boolean {
   return f.face === face || (f.face === 'through' && face === 'top');
 }
 
-function insetLines(doc: SlabDocument, face: PlanFace): Path[] {
+function insetLines(doc: Board, face: PlanFace): Path[] {
   const size = outlineSize(doc);
   const t = doc.thickness;
   const pick = (side: Side) => profileInset(doc.edges[side], t)[face];
@@ -126,7 +134,7 @@ function insetLines(doc: SlabDocument, face: PlanFace): Path[] {
   return out;
 }
 
-export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
+export function buildPlan(doc: Board, face: PlanFace): PlanView {
   const size = outlineSize(doc);
   const { width: W, depth: D } = size;
   const m = viewAffine(face, W);
@@ -162,13 +170,28 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
   }
 
   const callouts: Callout[] = [];
+  const openings: Record<Side, Array<[number, number]>> = {
+    front: [],
+    back: [],
+    left: [],
+    right: [],
+  };
   for (const df of features) {
     const f = df.feature;
     if (!dimensionedIn(f, face)) continue;
     const first = df.instances[0];
     if (!first) continue;
     const o = first.origin;
-    const axes = placementAxes(f);
+    const axes = edgeOf(f) ? { x: false, y: false } : placementAxes(f);
+    const edge = edgeOf(f);
+    if (edge) {
+      // 桌沿开口：收集到所在边的连续尺寸里
+      const w = edgeOpening(f);
+      for (const inst of df.instances) {
+        const along = edge === 'front' || edge === 'back' ? inst.origin.x : inst.origin.y;
+        openings[edge].push([along - w / 2, along + w / 2]);
+      }
+    }
     if (axes.x) {
       // 参考边：右侧定位从右边量，其余从左边量；反面视图镜像后参考边随之换边
       const refX = toView({ x: f.placement.x.from === 'right' ? W : 0, y: 0 }).x;
@@ -242,7 +265,8 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
       }
     }
     const a = f.array;
-    if (a) {
+    // 桌沿开口的阵列已体现在连续尺寸里
+    if (a && !edge) {
       const nx = Math.max(1, Math.floor(a.countX));
       const ny = Math.max(1, Math.floor(a.countY));
       if (nx > 1) {
@@ -253,7 +277,7 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
             p1: o,
             p2: last.origin,
             side: 'above',
-            text: `${nx - 1}×${a.pitchX}=${(nx - 1) * a.pitchX}`,
+            text: `${nx - 1}×${Math.abs(a.pitchX)}=${(nx - 1) * Math.abs(a.pitchX)}`,
           });
       }
       if (ny > 1) {
@@ -264,7 +288,7 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
             p1: o,
             p2: last.origin,
             side: 'left',
-            text: `${ny - 1}×${a.pitchY}=${(ny - 1) * a.pitchY}`,
+            text: `${ny - 1}×${Math.abs(a.pitchY)}=${(ny - 1) * Math.abs(a.pitchY)}`,
           });
       }
     }
@@ -289,6 +313,44 @@ export function buildPlan(doc: SlabDocument, face: PlanFace): PlanView {
       const text = c.kind === 'radius' ? `R${c.r}` : c.kind === 'chamfer' ? `C${c.c}` : '';
       callouts.push({ anchor, text, dir: cr.dir.x > 0 ? -1 : 1 });
     });
+  }
+
+  // 每条边上的开口：板端 → 开口 → 间隔 → … → 板端，连成一道尺寸
+  for (const side of SIDES) {
+    const list = openings[side].sort((a, b) => a[0] - b[0]);
+    if (list.length === 0) continue;
+    const horizontal = side === 'front' || side === 'back';
+    const len = horizontal ? W : D;
+    const stops = [0];
+    for (const [a, b] of list) stops.push(Math.max(a, 0), Math.min(b, len));
+    stops.push(len);
+    stops.sort((a, b) => a - b);
+    if (horizontal) {
+      const y = side === 'back' ? D : 0;
+      const dimSide: DimSide = side === 'back' ? 'above' : 'below';
+      for (let i = 0; i + 1 < stops.length; i++) {
+        dims.push({
+          axis: 'x',
+          p1: { x: stops[i] ?? 0, y },
+          p2: { x: stops[i + 1] ?? 0, y },
+          side: dimSide,
+          chain: `edge-${side}`,
+        });
+      }
+    } else {
+      // 左右边在反面视图中互换位置
+      const x = side === 'left' ? toView({ x: 0, y: 0 }).x : toView({ x: W, y: 0 }).x;
+      const dimSide: DimSide = x === 0 ? 'left' : 'right';
+      for (let i = 0; i + 1 < stops.length; i++) {
+        dims.push({
+          axis: 'y',
+          p1: { x, y: stops[i] ?? 0 },
+          p2: { x, y: stops[i + 1] ?? 0 },
+          side: dimSide,
+          chain: `edge-${side}`,
+        });
+      }
+    }
   }
 
   const placed = placeDims(dims);
@@ -370,28 +432,52 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
     }
   }
 
-  for (const dim of view.dims) drawDim(svg, frame, dim);
+  // 已占用的文字框：尺寸文字、已放置的引出文字
+  const placed: Box[] = [];
+  for (const dim of view.dims) placed.push(drawDim(svg, frame, dim, placed));
+  const hit = (q: Box) => placed.some((p) => q.l < p.r && q.r > p.l && q.t < p.b && q.b > p.t);
+  // 引出文字只能放在本视图预留的范围内
+  const bounds: Box = {
+    l: frame.ox - view.margin.left,
+    r: frame.ox + view.width * frame.k + view.margin.right,
+    t: frame.oy - view.depth * frame.k - view.margin.above,
+    b: frame.oy + view.margin.below - 8,
+  };
+  const inside = (q: Box) =>
+    q.l >= bounds.l && q.r <= bounds.r && q.t >= bounds.t && q.b <= bounds.b;
 
-  // 引出文字互相避让：与已放置的文字框重叠时把折点继续往上抬
-  const placed: Array<{ l: number; r: number; t: number; b: number }> = [];
-  const hit = (q: (typeof placed)[number]) =>
-    placed.some((p) => q.l < p.r && q.r > p.l && q.t < p.b && q.b > p.t);
   for (const c of view.callouts) {
     const a = { x: frame.ox + c.anchor.x * frame.k, y: frame.oy - c.anchor.y * frame.k };
     const w = textWidth(c.text, 3) + 1;
-    const elbow = { x: a.x + c.dir * 5, y: a.y - 5 };
-    const box = () => {
-      const x2 = elbow.x + c.dir * w;
-      return {
-        l: Math.min(elbow.x, x2),
-        r: Math.max(elbow.x, x2),
-        t: elbow.y - 4,
-        b: elbow.y + 0.5,
-      };
+    const boxAt = (e: Point, dx: number): Box => {
+      const x2 = e.x + dx * w;
+      return { l: Math.min(e.x, x2) - 0.5, r: Math.max(e.x, x2) + 0.5, t: e.y - 4, b: e.y + 0.8 };
     };
-    for (let i = 0; i < 12 && hit(box()); i++) elbow.y -= 4.5;
-    placed.push(box());
-    drawLeader(svg, a, elbow, c.text, w);
+    // 由近及远尝试四个斜向，先找既不压字又不出界的位置
+    let best: { elbow: Point; dx: number } | null = null;
+    search: for (const dist of [5, 8, 11, 14, 18, 23, 28]) {
+      for (const [dx, dy] of [
+        [c.dir, -1],
+        [-c.dir, -1],
+        [c.dir, 1],
+        [-c.dir, 1],
+      ] as const) {
+        const elbow = { x: a.x + dx * dist, y: a.y + dy * dist };
+        const q = boxAt(elbow, dx);
+        if (!hit(q) && inside(q)) {
+          best = { elbow, dx };
+          break search;
+        }
+      }
+    }
+    if (!best) {
+      // 实在放不下：沿原方向往上抬，至少不与其他引出文字重叠
+      const elbow = { x: a.x + c.dir * 5, y: a.y - 5 };
+      for (let i = 0; i < 12 && hit(boxAt(elbow, c.dir)); i++) elbow.y -= 4.5;
+      best = { elbow, dx: c.dir };
+    }
+    placed.push(boxAt(best.elbow, best.dx));
+    drawLeader(svg, a, best.elbow, c.text, w);
   }
 
   const bottom = frame.oy + view.margin.below - 3;

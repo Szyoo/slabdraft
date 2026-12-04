@@ -1,11 +1,11 @@
 import type { Feature } from '../features';
 import type { Corner, EdgeProfile, ManualDimension, Mm, Outline, Side, TitleBlock } from './types';
 
-export const DOCUMENT_VERSION = 3;
+export const DOCUMENT_VERSION = 4;
 
-/** 一张图纸的全部数据：视图、标注都由它推导 */
-export interface SlabDocument {
-  version: typeof DOCUMENT_VERSION;
+/** 一块桌板：外形、加工与标题栏，对应一张图纸 */
+export interface Board {
+  id: string;
   outline: Outline;
   thickness: Mm;
   /** 仅矩形类外形有效，顺序：左前、右前、右后、左后 */
@@ -14,11 +14,25 @@ export interface SlabDocument {
   features: Feature[];
   dimensions: ManualDimension[];
   title: TitleBlock;
+  /** 图纸上是否画反面视图 */
+  showBottom: boolean;
 }
 
-export function createDocument(): SlabDocument {
+/** 项目文件：一组桌板 */
+export interface Project {
+  version: typeof DOCUMENT_VERSION;
+  boards: Board[];
+}
+
+let seq = 0;
+export function boardId(): string {
+  seq += 1;
+  return `b${Date.now().toString(36)}${seq.toString(36)}`;
+}
+
+export function createBoard(): Board {
   return {
-    version: DOCUMENT_VERSION,
+    id: boardId(),
     outline: { kind: 'rect', width: 1400, depth: 700 },
     thickness: 25,
     corners: [{ kind: 'square' }, { kind: 'square' }, { kind: 'square' }, { kind: 'square' }],
@@ -31,5 +45,15 @@ export function createDocument(): SlabDocument {
     features: [],
     dimensions: [],
     title: { name: '', material: '', quantity: 1, date: '', note: '', paper: 'A4' },
+    showBottom: true,
   };
+}
+
+export function createProject(): Project {
+  return { version: DOCUMENT_VERSION, boards: [createBoard()] };
+}
+
+/** 桌板显示名：标题栏名称，未填时按序号 */
+export function boardName(b: Board, index: number): string {
+  return b.title.name.trim() || `桌板 ${index + 1}`;
 }

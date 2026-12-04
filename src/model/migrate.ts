@@ -1,6 +1,6 @@
 import { defaultLiftFrame } from '../features/liftFrame';
 import { outlineSize } from '../geometry/outline';
-import { DOCUMENT_VERSION, type SlabDocument } from './document';
+import { type Board, boardId, DOCUMENT_VERSION, type Project } from './document';
 import type { Side } from './types';
 
 interface LegacyNotch {
@@ -9,8 +9,8 @@ interface LegacyNotch {
   [key: string]: unknown;
 }
 
-/** 把旧版本文件升级到当前版本；无法识别时抛错 */
-export function migrateDocument(data: unknown): SlabDocument {
+/** 单块桌板文件（v1–v3）升级为 v3 结构 */
+function migrateLegacyBoard(data: unknown): Board {
   if (!data || typeof data !== 'object') throw new Error('文件内容为空');
   const d = data as Record<string, unknown>;
   if (d.version === 1) {
@@ -31,7 +31,7 @@ export function migrateDocument(data: unknown): SlabDocument {
   }
   if (d.version === 2) {
     // v2 的普通桌腿改为升降桌架，沿用到侧边的距离
-    const size = outlineSize(d as unknown as SlabDocument);
+    const size = outlineSize(d as unknown as Board);
     const features = Array.isArray(d.features) ? d.features : [];
     let hasFrame = false;
     d.features = features.flatMap((f: unknown) => {
@@ -45,9 +45,34 @@ export function migrateDocument(data: unknown): SlabDocument {
     });
     d.version = 3;
   }
-  if (d.version !== DOCUMENT_VERSION) throw new Error(`不支持的文件版本：${String(d.version)}`);
+  if (d.version !== 3) throw new Error(`不支持的文件版本：${String(d.version)}`);
+  delete d.version;
+  return normalizeBoard(d);
+}
+
+function normalizeBoard(d: Record<string, unknown>): Board {
   if (!d.outline || !d.corners || !d.edges || !Array.isArray(d.features) || !d.title) {
     throw new Error('文件缺少必要字段');
   }
-  return { ...d, dimensions: Array.isArray(d.dimensions) ? d.dimensions : [] } as SlabDocument;
+  return {
+    ...d,
+    id: typeof d.id === 'string' ? d.id : boardId(),
+    dimensions: Array.isArray(d.dimensions) ? d.dimensions : [],
+    showBottom: d.showBottom !== false,
+  } as Board;
+}
+
+/** 读取项目数据并升级到当前版本；v3 及以前是单块桌板，包成只有一块的项目 */
+export function migrateProject(data: unknown): Project {
+  if (!data || typeof data !== 'object') throw new Error('文件内容为空');
+  const d = data as Record<string, unknown>;
+  if (typeof d.version === 'number' && d.version < DOCUMENT_VERSION) {
+    return { version: DOCUMENT_VERSION, boards: [migrateLegacyBoard(d)] };
+  }
+  if (d.version !== DOCUMENT_VERSION) throw new Error(`不支持的文件版本：${String(d.version)}`);
+  if (!Array.isArray(d.boards) || d.boards.length === 0) throw new Error('文件里没有桌板');
+  return {
+    version: DOCUMENT_VERSION,
+    boards: d.boards.map((b) => normalizeBoard(b as Record<string, unknown>)),
+  };
 }

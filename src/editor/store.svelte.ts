@@ -1,48 +1,66 @@
-import { createDocument, type SlabDocument } from '../model/document';
-import { migrateDocument } from '../model/migrate';
+import { type Board, boardId, createBoard, createProject, type Project } from '../model/document';
+import { migrateProject } from '../model/migrate';
 
 const STORAGE_KEY = 'slabdraft:document';
 const HISTORY_LIMIT = 100;
 
-function clone(doc: SlabDocument): SlabDocument {
-  return JSON.parse(JSON.stringify(doc)) as SlabDocument;
+interface Snapshot {
+  project: Project;
+  active: number;
 }
 
-function loadSaved(): SlabDocument | null {
+function loadSaved(): Project | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return migrateDocument(JSON.parse(raw));
+    return migrateProject(JSON.parse(raw));
   } catch {
     return null;
   }
 }
 
-/** 编辑器状态：当前图纸、撤销/重做历史、本地自动保存 */
+/** 编辑器状态：项目（多块桌板）、当前桌板、撤销/重做历史、本地自动保存 */
 export class Editor {
-  doc = $state<SlabDocument>(loadSaved() ?? createDocument());
+  project = $state<Project>(loadSaved() ?? createProject());
+  active = $state(0);
   selectedFeature = $state<string | null>(null);
 
   private past: string[] = [];
   private future: string[] = [];
-  private last = JSON.stringify(this.doc);
+  private last = this.snapshot();
   canUndo = $state(false);
   canRedo = $state(false);
 
-  /** 记录一次变更（由界面在文档变化后调用，已防抖） */
+  /** 当前桌板 */
+  get board(): Board {
+    const b = this.project.boards[this.active] ?? this.project.boards[0];
+    if (!b) throw new Error('项目里没有桌板');
+    return b;
+  }
+
+  set board(b: Board) {
+    this.project.boards[this.active] = b;
+  }
+
+  private snapshot(): string {
+    return JSON.stringify({ project: this.project, active: this.active } satisfies Snapshot);
+  }
+
+  /** 记录一次变更（由界面在项目变化后调用，已防抖） */
   record() {
-    const now = JSON.stringify(this.doc);
+    const now = this.snapshot();
     if (now === this.last) return;
-    this.past.push(this.last);
-    if (this.past.length > HISTORY_LIMIT) this.past.shift();
-    this.future = [];
+    // 只切换当前桌板不算编辑，不进历史
+    const prev = JSON.parse(this.last) as Snapshot;
+    const sameProject = JSON.stringify(prev.project) === JSON.stringify(this.project);
+    if (!sameProject) {
+      this.past.push(this.last);
+      if (this.past.length > HISTORY_LIMIT) this.past.shift();
+      this.future = [];
+    }
     this.last = now;
     this.sync();
-    try {
-      localStorage.setItem(STORAGE_KEY, now);
-    } catch {
-      // 存储不可用时忽略，不影响编辑
-    }
+    this.persist();
   }
 
   undo() {
@@ -60,28 +78,62 @@ export class Editor {
     this.restore(next);
   }
 
-  replace(doc: SlabDocument) {
+  replace(project: Project) {
     this.record();
-    this.doc = clone(doc);
+    this.project = JSON.parse(JSON.stringify(project)) as Project;
+    this.active = 0;
     this.selectedFeature = null;
     this.record();
   }
 
   reset() {
-    this.replace(createDocument());
+    this.replace(createProject());
+  }
+
+  select(index: number) {
+    if (index < 0 || index >= this.project.boards.length) return;
+    this.active = index;
+    this.selectedFeature = null;
+  }
+
+  addBoard() {
+    this.project.boards.push(createBoard());
+    this.select(this.project.boards.length - 1);
+  }
+
+  duplicateBoard(index: number) {
+    const src = this.project.boards[index];
+    if (!src) return;
+    const copy = JSON.parse(JSON.stringify(src)) as Board;
+    copy.id = boardId();
+    if (copy.title.name) copy.title.name += ' 副本';
+    this.project.boards.splice(index + 1, 0, copy);
+    this.select(index + 1);
+  }
+
+  removeBoard(index: number) {
+    if (this.project.boards.length <= 1) return;
+    this.project.boards.splice(index, 1);
+    this.select(Math.min(this.active, this.project.boards.length - 1));
   }
 
   private restore(json: string) {
     this.last = json;
-    this.doc = JSON.parse(json) as SlabDocument;
-    if (this.selectedFeature && !this.doc.features.some((f) => f.id === this.selectedFeature)) {
+    const s = JSON.parse(json) as Snapshot;
+    this.project = s.project;
+    this.active = Math.min(s.active, s.project.boards.length - 1);
+    if (this.selectedFeature && !this.board.features.some((f) => f.id === this.selectedFeature)) {
       this.selectedFeature = null;
     }
     this.sync();
+    this.persist();
+  }
+
+  private persist() {
     try {
-      localStorage.setItem(STORAGE_KEY, json);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.project));
     } catch {
-      // 忽略
+      // 存储不可用时忽略，不影响编辑
     }
   }
 
