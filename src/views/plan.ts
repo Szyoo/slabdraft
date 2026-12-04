@@ -50,7 +50,7 @@ import {
 } from '../geometry/path';
 import { profileInset } from '../geometry/profile';
 import type { Board } from '../model/document';
-import type { Side } from '../model/types';
+import type { ManualDimension, Side } from '../model/types';
 import { SvgBuilder, textWidth } from '../sheet/svg';
 import {
   drawnIn,
@@ -69,6 +69,46 @@ const SIDES: Side[] = ['front', 'right', 'back', 'left'];
 export function colorAttr(f: Feature): string {
   const c = f.color;
   return c && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c) ? `style="--c:${c}"` : '';
+}
+
+interface ManualItem {
+  md: ManualDimension;
+  axis: 'x' | 'y';
+  p1: Point;
+  p2: Point;
+}
+
+/**
+ * 自定义尺寸按首尾相接连成连续尺寸：同一方向、端点重合且区间互不重叠的归为一条，
+ * 画在同一道尺寸线上；跨过它们的总尺寸与之重叠，单独一层
+ */
+export function chainManual(items: ManualItem[]): ManualItem[][] {
+  const EPS = 1e-3;
+  const span = (m: ManualItem): [number, number] => {
+    const a = m.axis === 'x' ? m.p1.x : m.p1.y;
+    const b = m.axis === 'x' ? m.p2.x : m.p2.y;
+    return [Math.min(a, b), Math.max(a, b)];
+  };
+  const groups: ManualItem[][] = [];
+  const sorted = [...items].sort((a, b) => span(a)[0] - span(b)[0]);
+  for (const m of sorted) {
+    const [lo, hi] = span(m);
+    const g = groups.find(
+      (g) =>
+        g[0]?.axis === m.axis &&
+        g.some((o) => {
+          const [l, h] = span(o);
+          return Math.abs(h - lo) < EPS || Math.abs(l - hi) < EPS;
+        }) &&
+        g.every((o) => {
+          const [l, h] = span(o);
+          return h <= lo + EPS || l >= hi - EPS;
+        }),
+    );
+    if (g) g.push(m);
+    else groups.push([m]);
+  }
+  return groups;
 }
 
 interface DrawnFeature {
@@ -391,27 +431,55 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
   // 用户添加的尺寸：按引用找回对象上的点或线
   const targets = snapTargets(doc, face);
   const targetGeom = new Map(targets.map((t) => [t.key, t.geom]));
-  for (const md of doc.dimensions ?? []) {
-    if (md.view !== face) continue;
-    const r = resolveManual(md, targetGeom);
-    const p1 = toView(r.p1);
-    const p2 = toView(r.p2);
+  const manual = (doc.dimensions ?? [])
+    .filter((md) => md.view === face)
+    .map((md) => {
+      const r = resolveManual(md, targetGeom);
+      return { md, axis: r.axis, p1: toView(r.p1), p2: toView(r.p2) };
+    });
+  const autoDims = dims.length;
+  const chains: Array<{ axis: 'x' | 'y'; side: DimSide; ends: number[] }> = [];
+  for (const g of chainManual(manual)) {
+    // 一条连续尺寸共用一侧，按整条的位置定
+    const first = g[0];
+    if (!first) continue;
+    const mid = (k: 'x' | 'y') => g.reduce((s, m) => s + m.p1[k] + m.p2[k], 0) / (2 * g.length);
     const side: DimSide =
-      r.axis === 'x'
-        ? (p1.y + p2.y) / 2 >= D / 2
+      first.axis === 'x'
+        ? mid('y') >= D / 2
           ? 'above'
           : 'below'
-        : (p1.x + p2.x) / 2 <= W / 2
+        : mid('x') <= W / 2
           ? 'left'
           : 'right';
-    dims.push({
-      axis: r.axis,
-      p1,
-      p2,
-      side,
-      text: md.text || undefined,
-      chain: `manual-${md.id}`,
+    for (const m of g) {
+      dims.push({
+        axis: m.axis,
+        p1: m.p1,
+        p2: m.p2,
+        side,
+        text: m.md.text || undefined,
+        chain: `manual-${first.md.id}`,
+        manualId: m.md.id,
+      });
+    }
+    const ends = g.flatMap((m) => [m.p1[first.axis], m.p2[first.axis]]);
+    chains.push({ axis: first.axis, side, ends });
+  }
+  // 自动尺寸两端都落在同侧一串自定义尺寸的端点上时，可由那串尺寸读出，不再重复标；
+  // 覆盖整串的总尺寸照常保留
+  const onEnd = (ends: number[], v: number) => ends.some((e) => Math.abs(e - v) < 1e-3);
+  for (let i = autoDims - 1; i >= 0; i--) {
+    const a = dims[i];
+    if (!a) continue;
+    const lo = Math.min(a.p1[a.axis], a.p2[a.axis]);
+    const hi = Math.max(a.p1[a.axis], a.p2[a.axis]);
+    const covered = chains.some((c) => {
+      if (c.axis !== a.axis || c.side !== a.side) return false;
+      const total = lo <= Math.min(...c.ends) + 1e-3 && hi >= Math.max(...c.ends) - 1e-3;
+      return !total && onEnd(c.ends, lo) && onEnd(c.ends, hi);
     });
+    if (covered) dims.splice(i, 1);
   }
   // 吸附目标换到视图坐标
   const snapsView: SnapTarget[] = targets.map((t) => ({
@@ -523,7 +591,7 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
     // 自身的尺寸线不算障碍
     const own = new Set(dimSegs[i]);
     const rest = { boxes: obs.boxes, segs: obs.segs.filter((sg) => !own.has(sg)) };
-    const manualId = dim.chain?.startsWith('manual-') ? dim.chain.slice(7) : null;
+    const manualId = dim.manualId;
     if (!manualId) {
       obs.boxes.push(drawDim(svg, frame, dim, rest));
       return;

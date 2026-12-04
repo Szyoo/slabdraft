@@ -28,7 +28,7 @@ function remove(id: string) {
   </div>
   {#if doc.dimensions.length === 0}
     <p class="text-xs text-stone-400">
-      在图上依次选两个点或线添加尺寸：点吸附角点、开口边和孔心，线可选水平或竖直的边（竖线之间量水平距离）。尺寸跟着所选对象移动。
+      在图上依次选点或线添加尺寸，可一直往下选连成连续尺寸（Esc 结束一串）；首尾相接的尺寸自动画在同一道尺寸线上。点吸附角点、开口边和孔心，线可选水平或竖直的边（竖线之间量水平距离）。尺寸跟着所选对象移动。
     </p>
   {:else}
     <ul class="flex flex-col gap-1.5">

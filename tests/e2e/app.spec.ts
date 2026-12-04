@@ -116,6 +116,8 @@ test('图上添加尺寸后可点选删除', async ({ page }) => {
   await page.mouse.click(box.x + 1, box.y + box.height - 1);
   await page.mouse.click(box.x + box.width - 1, box.y + box.height - 1);
   await expect(page.getByTestId('manual-dim')).toHaveCount(1);
+  // 第一次 Esc 结束这一串，第二次退出添加
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   const dim = sheet.locator('[data-dim] text').first();
   await expect(dim).toBeVisible();

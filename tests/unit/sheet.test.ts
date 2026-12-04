@@ -4,7 +4,7 @@ import { parseProject, rasterDpi } from '../../src/export';
 import { createFeature } from '../../src/features';
 import { createBoard, createProject } from '../../src/model/document';
 import { paperToBoard, profileGroups, renderSheet } from '../../src/sheet';
-import { buildPlan } from '../../src/views/plan';
+import { buildPlan, chainManual } from '../../src/views/plan';
 import { manualValue, resolveManual, snapTargets, targetMap } from '../../src/views/snaps';
 
 const size = { width: 1400, depth: 700 };
@@ -299,5 +299,43 @@ describe('部件线条颜色', () => {
     expect(svg).toContain('style="--c:#dc2626"');
     expect(svg).not.toContain('</style>"');
     expect(svg.match(/--c:/g)).toHaveLength(1);
+  });
+});
+
+describe('连续尺寸', () => {
+  it('首尾相接的自定义尺寸连成一条，跨过它们的总尺寸单独一层', () => {
+    const it = (id: string, a: number, b: number, axis: 'x' | 'y' = 'x') => ({
+      md: { id, view: 'top' as const, from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, offset: 0 },
+      axis,
+      p1: { x: a, y: 0 },
+      p2: { x: b, y: 5 },
+    });
+    const groups = chainManual([
+      it('a', 0, 31),
+      it('c', 41, 72),
+      it('b', 31, 41),
+      it('all', 0, 180),
+      it('v', 0, 31, 'y'),
+    ]);
+    const ids = groups.map((g) => g.map((m) => m.md.id).join(','));
+    expect(ids).toContain('a,b,c');
+    expect(ids).toContain('all');
+    expect(groups).toHaveLength(3);
+  });
+
+  it('同一串自定义尺寸画在同一道尺寸线上', () => {
+    const doc = createBoard();
+    const at = (x: number) => ({ x, y: 700 });
+    doc.dimensions = [
+      { id: 'a', view: 'top', from: at(0), to: at(300), offset: 0, axis: 'x' },
+      { id: 'b', view: 'top', from: at(300), to: at(700), offset: 0, axis: 'x' },
+    ];
+    const svg = renderSheet(doc).svg;
+    const ys = ['a', 'b'].map((id) => {
+      const g = svg.match(new RegExp(`data-dim="${id}">(.*?)</g>`))?.[1] ?? '';
+      return g.match(/<line class="t" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1];
+    });
+    expect(ys[0]).toBeDefined();
+    expect(ys[0]).toBe(ys[1]);
   });
 });

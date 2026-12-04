@@ -16,6 +16,8 @@ export interface LinearDim {
   text?: string;
   /** 同一 chain 的尺寸画在同一道尺寸线上（连续尺寸） */
   chain?: string;
+  /** 用户添加的尺寸 id，图上可点选删除 */
+  manualId?: string;
 }
 
 export interface PlacedDim extends LinearDim {

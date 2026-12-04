@@ -113,7 +113,8 @@ function pick(cx: number, cy: number) {
   }
   if (q.key === first.key) return;
   onmeasure?.(first, q);
-  first = null;
+  // 接着从这一点往下选，连成连续尺寸
+  first = q;
 }
 
 function cancel() {
@@ -324,7 +325,9 @@ function onPointerUp(e: PointerEvent) {
     {/if}
     {#if measuring}
       <span class="px-1 text-xs text-sky-700">
-        {first ? '选第二个点或线（Esc 重选）' : '选第一个点或线（Esc 退出）'}
+        {first
+          ? '选下一个点或线，可连续标注（Esc 结束这一串）'
+          : '选第一个点或线（Esc 退出）'}
       </span>
     {/if}
     <button
