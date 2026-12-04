@@ -54,12 +54,20 @@ function normalizeBoard(d: Record<string, unknown>): Board {
   if (!d.outline || !d.corners || !d.edges || !Array.isArray(d.features) || !d.title) {
     throw new Error('文件缺少必要字段');
   }
+  const size = outlineSize(d as unknown as Board);
+  // 旧文件的升降桌架缺少新加的参数时补上默认值
+  const features = (d.features as Array<Record<string, unknown>>).map((f) =>
+    f?.kind === 'liftFrame'
+      ? { ...f, params: { ...defaultLiftFrame(size), ...(f.params as object) } }
+      : f,
+  );
   return {
     ...d,
+    features,
     id: typeof d.id === 'string' ? d.id : boardId(),
     dimensions: Array.isArray(d.dimensions) ? d.dimensions : [],
     showBottom: d.showBottom !== false,
-  } as Board;
+  } as unknown as Board;
 }
 
 /** 读取项目数据并升级到当前版本；v3 及以前是单块桌板，包成只有一块的项目 */

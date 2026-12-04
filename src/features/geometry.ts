@@ -48,6 +48,8 @@ export function placementAxes(f: Feature): { x: boolean; y: boolean } {
     return { x: edge === 'front' || edge === 'back', y: edge === 'left' || edge === 'right' };
   if (f.kind === 'dovetail')
     return { x: f.params.direction === 'y', y: f.params.direction === 'x' };
+  // 升降桌架由自身参数定位
+  if (f.kind === 'liftFrame') return { x: false, y: false };
   return { x: true, y: true };
 }
 
@@ -269,8 +271,24 @@ function liftFrameGeometry(f: Feature & { kind: 'liftFrame' }, size: Size): Feat
     const [lb, rb] = l.brackets;
     const x0 = lb.x + p.columnX / 2;
     const x1 = rb.x - p.columnX / 2;
-    if (x1 > x0)
+    const [hl, hr] = l.beamHoles;
+    // 伸缩横梁：两端外管各包住本侧螺丝孔，中间是细一些的内管
+    const reach = Math.max(80, p.beamHoleOffset + ((hl.length - 1) * p.beamHolePitch) / 2 + 40);
+    const a = lb.x + reach;
+    const b = rb.x - reach;
+    if (x1 > x0 && b - a > 20) {
+      out.push({ kind: 'phantom', path: rect((x0 + a) / 2, l.columnY, a - x0, p.beamWidth) });
+      out.push({ kind: 'phantom', path: rect((b + x1) / 2, l.columnY, x1 - b, p.beamWidth) });
+      out.push({ kind: 'phantom', path: rect((a + b) / 2, l.columnY, b - a, p.beamWidth * 0.6) });
+    } else if (x1 > x0) {
       out.push({ kind: 'phantom', path: rect((x0 + x1) / 2, l.columnY, x1 - x0, p.beamWidth) });
+    }
+    for (const x of [...hl, ...hr]) {
+      out.push({
+        kind: 'hole',
+        path: transformPath(circle(p.beamHoleDiameter / 2), translation(x, l.columnY)),
+      });
+    }
   }
   return out;
 }

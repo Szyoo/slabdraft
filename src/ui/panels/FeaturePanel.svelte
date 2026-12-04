@@ -267,10 +267,17 @@ function setEdge(f: Feature, v: string) {
           <input type="checkbox" bind:checked={f.params.beam} />
           画横梁
         </label>
-        <div class="grid grid-cols-3 gap-2">
-          {#if f.params.beam}
+        {#if f.params.beam}
+          <span class="field-label">横梁螺丝孔（左右各一组，从该侧支架中心向内量）</span>
+          <div class="grid2">
             <Num label="横梁宽" bind:value={f.params.beamWidth} min={1} />
-          {/if}
+            <Num label="距支架中心" bind:value={f.params.beamHoleOffset} min={0} />
+            <Num label="每组个数" unit="个" bind:value={f.params.beamHoleCount} min={0} />
+            <Num label="组内孔距" bind:value={f.params.beamHolePitch} min={0} />
+            <Num label="孔径 Ø" bind:value={f.params.beamHoleDiameter} min={0.1} step={0.5} />
+          </div>
+        {/if}
+        <div class="grid2">
           <Num label="可调最小中心距" bind:value={f.params.spanMin} min={0} />
           <Num label="可调最大中心距" bind:value={f.params.spanMax} min={0} />
         </div>

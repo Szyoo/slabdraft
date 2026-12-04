@@ -1,14 +1,19 @@
 import {
   type Box,
+  collision,
   DIM_GAP,
   DIM_STEP,
   type DimSide,
+  dimSegments,
   drawDim,
   drawLeader,
   formatMm,
   type LinearDim,
+  type Obstacles,
   type PlacedDim,
   placeDims,
+  type Segment,
+  segHitsBox,
   tierCount,
   type ViewFrame,
 } from '../dimension';
@@ -36,6 +41,7 @@ import {
   IDENTITY,
   type Path,
   type Point,
+  pathSegments,
   polyline,
   stadium,
   toSvgD,
@@ -241,6 +247,47 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
           dir: -1,
         });
       }
+      // 横梁螺丝孔：左右两组各自从本侧支架中心量（横梁伸缩，两组间距不固定）
+      const groups = [
+        { bx: lb.x, xs: l.beamHoles[0] },
+        { bx: rb.x, xs: l.beamHoles[1] },
+      ];
+      let beamAnchor: Point | null = null;
+      for (const g of groups) {
+        if (g.xs.length === 0) continue;
+        const vb = toView({ x: g.bx, y: 0 }).x;
+        const vs = g.xs
+          .map((x) => toView({ x, y: 0 }).x)
+          .sort((a, b) => Math.abs(a - vb) - Math.abs(b - vb));
+        const near = vs[0] ?? vb;
+        const far = vs[vs.length - 1] ?? vb;
+        dims.push({
+          axis: 'x',
+          p1: { x: vb, y: lb.y0 },
+          p2: { x: near, y: l.columnY },
+          side: 'below',
+          chain: 'beam-holes',
+        });
+        if (vs.length > 1) {
+          dims.push({
+            axis: 'x',
+            p1: { x: near, y: l.columnY },
+            p2: { x: far, y: l.columnY },
+            side: 'below',
+            chain: 'beam-holes',
+            text: `${vs.length - 1}×${p.beamHolePitch}`,
+          });
+        }
+        if (!beamAnchor || far > beamAnchor.x) beamAnchor = { x: far, y: l.columnY };
+      }
+      const nb = l.beamHoles[0].length + l.beamHoles[1].length;
+      if (beamAnchor && nb > 0) {
+        callouts.push({
+          anchor: beamAnchor,
+          text: `${nb}×Ø${p.beamHoleDiameter} 深${f.depth ?? 0} 横梁孔`,
+          dir: 1,
+        });
+      }
     }
     if (f.kind === 'dovetail') {
       // 止位尺寸：槽端到板边
@@ -432,10 +479,30 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
     }
   }
 
-  // 已占用的文字框：尺寸文字、已放置的引出文字
-  const placed: Box[] = [];
-  for (const dim of view.dims) placed.push(drawDim(svg, frame, dim, placed));
-  const hit = (q: Box) => placed.some((p) => q.l < p.r && q.r > p.l && q.t < p.b && q.b > p.t);
+  // 已占用区域：板外形、特征轮廓、尺寸线与尺寸界线、已放置的文字
+  const obs: Obstacles = { boxes: [], segs: [] };
+  const addPath = (p: Path) => {
+    for (const sg of pathSegments(transformPath(p, paper))) obs.segs.push(sg);
+  };
+  addPath(view.outline);
+  for (const p of view.insetLines) addPath(p);
+  for (const df of view.features) {
+    for (const inst of df.instances) {
+      addPath(inst.shape);
+      for (const e of inst.extras) addPath(e.path);
+    }
+  }
+  const dimSegs = view.dims.map((dim) => dimSegments(frame, dim));
+  for (const ss of dimSegs) obs.segs.push(...ss);
+  view.dims.forEach((dim, i) => {
+    // 自身的尺寸线不算障碍
+    const own = new Set(dimSegs[i]);
+    const q = drawDim(svg, frame, dim, {
+      boxes: obs.boxes,
+      segs: obs.segs.filter((sg) => !own.has(sg)),
+    });
+    obs.boxes.push(q);
+  });
   // 引出文字只能放在本视图预留的范围内
   const bounds: Box = {
     l: frame.ox - view.margin.left,
@@ -445,39 +512,47 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   };
   const inside = (q: Box) =>
     q.l >= bounds.l && q.r <= bounds.r && q.t >= bounds.t && q.b <= bounds.b;
+  const leaderHits = (sg: Segment) => obs.boxes.some((b) => segHitsBox(sg, b));
+
+  // 候选拐点：横向、竖向距离由近及远组合，四个斜向
+  const offsets: Array<[number, number]> = [];
+  for (const hx of [4, 7, 11, 16, 22, 30]) {
+    for (const vy of [4, 6, 9, 12, 16, 21, 27, 34]) offsets.push([hx, vy]);
+  }
+  offsets.sort((p, q) => p[0] + p[1] - (q[0] + q[1]));
 
   for (const c of view.callouts) {
     const a = { x: frame.ox + c.anchor.x * frame.k, y: frame.oy - c.anchor.y * frame.k };
     const w = textWidth(c.text, 3) + 1;
     const boxAt = (e: Point, dx: number): Box => {
       const x2 = e.x + dx * w;
-      return { l: Math.min(e.x, x2) - 0.5, r: Math.max(e.x, x2) + 0.5, t: e.y - 4, b: e.y + 0.8 };
+      return { l: Math.min(e.x, x2) - 0.3, r: Math.max(e.x, x2) + 0.3, t: e.y - 3.8, b: e.y - 0.2 };
     };
-    // 由近及远尝试四个斜向，先找既不压字又不出界的位置
-    let best: { elbow: Point; dx: number } | null = null;
-    search: for (const dist of [5, 8, 11, 14, 18, 23, 28]) {
+    // 找既不压字压线、引出线又不穿过文字、且不出界的位置；找不到时取冲突最少的
+    let best: { elbow: Point; dx: number; n: number } | null = null;
+    search: for (const [hx, vy] of offsets) {
       for (const [dx, dy] of [
         [c.dir, -1],
         [-c.dir, -1],
         [c.dir, 1],
         [-c.dir, 1],
       ] as const) {
-        const elbow = { x: a.x + dx * dist, y: a.y + dy * dist };
+        const elbow = { x: a.x + dx * hx, y: a.y + dy * vy };
         const q = boxAt(elbow, dx);
-        if (!hit(q) && inside(q)) {
-          best = { elbow, dx };
-          break search;
-        }
+        if (!inside(q)) continue;
+        const end = { x: elbow.x + dx * w, y: elbow.y };
+        const n =
+          collision(q, obs) + (leaderHits([a, elbow]) ? 5 : 0) + (leaderHits([elbow, end]) ? 5 : 0);
+        if (!best || n < best.n) best = { elbow, dx, n };
+        if (n === 0) break search;
       }
     }
-    if (!best) {
-      // 实在放不下：沿原方向往上抬，至少不与其他引出文字重叠
-      const elbow = { x: a.x + c.dir * 5, y: a.y - 5 };
-      for (let i = 0; i < 12 && hit(boxAt(elbow, c.dir)); i++) elbow.y -= 4.5;
-      best = { elbow, dx: c.dir };
-    }
-    placed.push(boxAt(best.elbow, best.dx));
-    drawLeader(svg, a, best.elbow, c.text, w);
+    const chosen = best ?? { elbow: { x: a.x + c.dir * 5, y: a.y - 5 }, dx: c.dir };
+    const q = boxAt(chosen.elbow, chosen.dx);
+    obs.boxes.push(q);
+    const end = { x: chosen.elbow.x + chosen.dx * w, y: chosen.elbow.y };
+    obs.segs.push([a, chosen.elbow], [chosen.elbow, end]);
+    drawLeader(svg, a, chosen.elbow, c.text, w);
   }
 
   const bottom = frame.oy + view.margin.below - 3;

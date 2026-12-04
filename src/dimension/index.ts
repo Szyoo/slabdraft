@@ -115,71 +115,160 @@ function arrow(svg: SvgBuilder, tip: Point, dx: number, dy: number) {
   );
 }
 
-function overlaps(q: Box, list: Box[]): boolean {
-  return list.some((p) => q.l < p.r && q.r > p.l && q.t < p.b && q.b > p.t);
+export type Segment = [Point, Point];
+
+/** 已占用的图纸区域：文字框与线段（图纸坐标） */
+export interface Obstacles {
+  boxes: Box[];
+  segs: Segment[];
+}
+
+/** 线段是否穿过框（Liang–Barsky 裁剪） */
+export function segHitsBox([p, q]: Segment, b: Box): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const checks: Array<[number, number]> = [
+    [-dx, p.x - b.l],
+    [dx, b.r - p.x],
+    [-dy, p.y - b.t],
+    [dy, b.b - p.y],
+  ];
+  for (const [pp, qq] of checks) {
+    if (Math.abs(pp) < 1e-12) {
+      if (qq < 0) return false;
+    } else {
+      const r = qq / pp;
+      if (pp < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 < t1;
+}
+
+const PAD = 0.6;
+
+/** 框（四周留 PAD 空隙）与已占用区域冲突的程度：压字记 10，压线记 1 */
+export function collision(q: Box, obs: Obstacles): number {
+  const g = { l: q.l - PAD, r: q.r + PAD, t: q.t - PAD, b: q.b + PAD };
+  let n = 0;
+  for (const p of obs.boxes) if (g.l < p.r && g.r > p.l && g.t < p.b && g.b > p.t) n += 10;
+  for (const s of obs.segs) if (segHitsBox(s, q)) n += 1;
+  return n;
+}
+
+interface DimGeometry {
+  /** 尺寸线位置（x 轴为 y 值，y 轴为 x 值）与两端（沿线方向） */
+  at: number;
+  lo: number;
+  hi: number;
+  /** 尺寸界线 + 尺寸线 */
+  segs: Segment[];
+}
+
+const EXT = 1.5;
+const GAP = 1;
+
+function dimGeometry(f: ViewFrame, d: PlacedDim): DimGeometry {
+  const a = toPaper(f, d.p1);
+  const b = toPaper(f, d.p2);
+  const off = DIM_GAP + d.tier * DIM_STEP;
+  if (d.axis === 'x') {
+    const y = d.side === 'above' ? f.oy - f.depth * f.k - off : f.oy + off;
+    const dir = d.side === 'above' ? -1 : 1;
+    const [l, r] = a.x <= b.x ? [a.x, b.x] : [b.x, a.x];
+    const segs: Segment[] = [a, b].map((p) => [
+      { x: p.x, y: p.y + dir * GAP },
+      { x: p.x, y: y + dir * EXT },
+    ]);
+    segs.push([
+      { x: l, y },
+      { x: r, y },
+    ]);
+    return { at: y, lo: l, hi: r, segs };
+  }
+  const x = d.side === 'left' ? f.ox - off : f.ox + f.width * f.k + off;
+  const dir = d.side === 'left' ? -1 : 1;
+  const [t, bt] = a.y <= b.y ? [a.y, b.y] : [b.y, a.y];
+  const segs: Segment[] = [a, b].map((p) => [
+    { x: p.x + dir * GAP, y: p.y },
+    { x: x + dir * EXT, y: p.y },
+  ]);
+  segs.push([
+    { x, y: t },
+    { x, y: bt },
+  ]);
+  return { at: x, lo: t, hi: bt, segs };
+}
+
+/** 尺寸占用的线段（尺寸界线与尺寸线），供其他文字避让 */
+export function dimSegments(f: ViewFrame, d: PlacedDim): Segment[] {
+  return dimGeometry(f, d).segs;
 }
 
 /**
  * 画一道尺寸，返回尺寸文字所占的框（图纸坐标）。
- * 文字优先放在尺寸线中间上方；放不下或与 occupied 中已有文字重叠时，
- * 依次尝试线的另一侧、两端外侧。
+ * 文字优先放在尺寸线中间外侧；放不下或与已占用区域冲突时，
+ * 依次尝试两端外侧、线的内侧，都不行时取冲突最少的位置。
  */
-export function drawDim(svg: SvgBuilder, f: ViewFrame, d: PlacedDim, occupied: Box[] = []): Box {
-  const a = toPaper(f, d.p1);
-  const b = toPaper(f, d.p2);
-  const off = DIM_GAP + d.tier * DIM_STEP;
+export function drawDim(
+  svg: SvgBuilder,
+  f: ViewFrame,
+  d: PlacedDim,
+  obs: Obstacles = { boxes: [], segs: [] },
+): Box {
+  const g = dimGeometry(f, d);
+  for (const [p, q] of g.segs) svg.line(p.x, p.y, q.x, q.y, 't');
   const text = d.text ?? formatMm(dimValue(d));
-  const EXT = 1.5;
-  const GAP = 1;
   const tw = textWidth(text, 3);
-  // 沿尺寸线方向的候选文字中心：[中心, 右/下外侧, 左/上外侧]；侧向：线外侧、线内侧
-  const pick = (lo: number, hi: number, boxOf: (c: number, inner: boolean) => Box) => {
-    const fits = hi - lo >= tw + 1;
-    const along = [...(fits ? [(lo + hi) / 2] : []), hi + 1.5 + tw / 2, lo - 1.5 - tw / 2];
-    for (const inner of [false, true]) {
-      for (const c of along) {
-        const q = boxOf(c, inner);
-        if (!overlaps(q, occupied)) return { c, inner, q };
-      }
-    }
-    const c = along[0] ?? (lo + hi) / 2;
-    return { c, inner: false, q: boxOf(c, false) };
+  const fits = g.hi - g.lo >= tw + 1;
+  const along = [
+    ...(fits ? [(g.lo + g.hi) / 2] : []),
+    g.hi + 1.5 + tw / 2,
+    g.lo - 1.5 - tw / 2,
+    g.hi + 1.5 + tw * 1.5 + 1,
+    g.lo - 1.5 - tw * 1.5 - 1,
+  ];
+  const at = g.at;
+  // x 轴：线上方基线 at-0.8，线下方基线 at+3.2；y 轴竖排文字：线左侧 at-0.8，线右侧 at+3.2
+  const boxOf = (c: number, inner: boolean): Box => {
+    const [n0, n1] = inner ? [at + 0.5, at + 4] : [at - 3.8, at - 0.3];
+    return d.axis === 'x'
+      ? { l: c - tw / 2, r: c + tw / 2, t: n0, b: n1 }
+      : { l: n0, r: n1, t: c - tw / 2, b: c + tw / 2 };
   };
-  if (d.axis === 'x') {
-    const top = f.oy - f.depth * f.k;
-    const bottom = f.oy;
-    const y = d.side === 'above' ? top - off : bottom + off;
-    const dir = d.side === 'above' ? -1 : 1;
-    for (const p of [a, b]) svg.line(p.x, p.y + dir * GAP, p.x, y + dir * EXT, 't');
-    const [l, r] = a.x <= b.x ? [a.x, b.x] : [b.x, a.x];
-    svg.line(l, y, r, y, 't');
-    arrow(svg, { x: l, y }, -1, 0);
-    arrow(svg, { x: r, y }, 1, 0);
-    // 线上方基线 y-0.8；线下方基线 y+3.2
-    const boxOf = (c: number, inner: boolean): Box =>
-      inner
-        ? { l: c - tw / 2, r: c + tw / 2, t: y + 0.6, b: y + 3.6 }
-        : { l: c - tw / 2, r: c + tw / 2, t: y - 3.6, b: y - 0.4 };
-    const { c, inner, q } = pick(l, r, boxOf);
-    svg.text(c, inner ? y + 3.2 : y - 0.8, text, 'tx', 'middle');
-    return q;
+  let best: { c: number; inner: boolean; q: Box; n: number } | null = null;
+  for (const inner of [false, true]) {
+    for (const c of along) {
+      const q = boxOf(c, inner);
+      const n = collision(q, obs);
+      if (!best || n < best.n) best = { c, inner, q, n };
+      if (n === 0) break;
+    }
+    if (best?.n === 0) break;
   }
-  const left = f.ox;
-  const right = f.ox + f.width * f.k;
-  const x = d.side === 'left' ? left - off : right + off;
-  const dir = d.side === 'left' ? -1 : 1;
-  for (const p of [a, b]) svg.line(p.x + dir * GAP, p.y, x + dir * EXT, p.y, 't');
-  const [t, bt] = a.y <= b.y ? [a.y, b.y] : [b.y, a.y];
-  svg.line(x, t, x, bt, 't');
-  arrow(svg, { x, y: t }, 0, -1);
-  arrow(svg, { x, y: bt }, 0, 1);
-  // 竖排文字（逆时针 90°）：线左侧基线 x-0.8；线右侧基线 x+3.2
-  const boxOf = (c: number, inner: boolean): Box =>
-    inner
-      ? { l: x + 0.6, r: x + 3.6, t: c - tw / 2, b: c + tw / 2 }
-      : { l: x - 3.6, r: x - 0.4, t: c - tw / 2, b: c + tw / 2 };
-  const { c, inner, q } = pick(t, bt, boxOf);
-  svg.text(inner ? x + 3.2 : x - 0.8, c, text, 'tx', 'middle', -90);
+  const { c, inner, q } = best ?? {
+    c: along[0] ?? 0,
+    inner: false,
+    q: boxOf(along[0] ?? 0, false),
+  };
+  const base = inner ? at + 3.2 : at - 0.8;
+  if (d.axis === 'x') svg.text(c, base, text, 'tx', 'middle');
+  else svg.text(base, c, text, 'tx', 'middle', -90);
+  // 箭头
+  if (d.axis === 'x') {
+    arrow(svg, { x: g.lo, y: at }, -1, 0);
+    arrow(svg, { x: g.hi, y: at }, 1, 0);
+  } else {
+    arrow(svg, { x: at, y: g.lo }, 0, -1);
+    arrow(svg, { x: at, y: g.hi }, 0, 1);
+  }
   return q;
 }
 

@@ -168,8 +168,12 @@ describe('特征', () => {
     expect(l.columnY).toBe(350);
     const [inst] = featureInstances(f, size);
     const kinds = (inst?.extras ?? []).map((e) => e.kind);
-    expect(kinds.filter((k) => k === 'hole')).toHaveLength(8);
-    expect(kinds.filter((k) => k === 'phantom')).toHaveLength(5);
+    // 支架 2×4 孔 + 横梁左右各 1 孔
+    expect(kinds.filter((k) => k === 'hole')).toHaveLength(10);
+    // 2 支架 + 2 立柱 + 伸缩横梁（两段外管 + 内管）
+    expect(kinds.filter((k) => k === 'phantom')).toHaveLength(7);
+    // 横梁孔分别从左右支架中心向内量
+    expect(l.beamHoles).toEqual([[300], [1100]]);
     expect(liftFrameIssues(f.params, size, 25, 15)).toEqual([]);
   });
 
@@ -178,6 +182,10 @@ describe('特征', () => {
     if (f.kind !== 'liftFrame') throw new Error();
     f.params.spanMax = 1100;
     const issues = liftFrameIssues(f.params, size, 25, 25);
+    f.params.beamHoleOffset = 700;
+    expect(liftFrameIssues(f.params, size, 25, 15)).toContain(
+      '横梁左右两组螺丝孔重叠，横梁缩不到这么短',
+    );
     expect(issues).toContain('支架中心距 1200 超出横梁可调范围 1000–1100');
     expect(issues.some((m) => m.includes('打穿'))).toBe(true);
   });
@@ -199,5 +207,45 @@ describe('边缘剖面', () => {
     const ins = profileInset({ kind: 'knife', angle: 45, edge: 5 }, 25);
     expect(ins.top).toBe(0);
     expect(ins.bottom).toBeCloseTo(20);
+  });
+});
+
+describe('碰撞检测', () => {
+  it('线段穿框与弧线展平', async () => {
+    const { segHitsBox } = await import('../../src/dimension');
+    const { pathSegments, circle } = await import('../../src/geometry/path');
+    const box = { l: 0, r: 10, t: 0, b: 10 };
+    expect(
+      segHitsBox(
+        [
+          { x: -5, y: 5 },
+          { x: 15, y: 5 },
+        ],
+        box,
+      ),
+    ).toBe(true);
+    expect(
+      segHitsBox(
+        [
+          { x: -5, y: 15 },
+          { x: 15, y: 15 },
+        ],
+        box,
+      ),
+    ).toBe(false);
+    expect(
+      segHitsBox(
+        [
+          { x: 12, y: -5 },
+          { x: 12, y: 15 },
+        ],
+        box,
+      ),
+    ).toBe(false);
+    // 圆展平后所有点都在圆上，不会穿过圆心
+    const segs = pathSegments(circle(10), 8);
+    expect(segs).toHaveLength(16);
+    for (const [, q] of segs) expect(Math.hypot(q.x, q.y)).toBeCloseTo(10);
+    expect(segs.some((sg) => segHitsBox(sg, { l: -1, r: 1, t: -1, b: 1 }))).toBe(false);
   });
 });
