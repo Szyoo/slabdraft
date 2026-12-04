@@ -135,11 +135,9 @@ function showDims(f: Feature) {
 /** 部件尺寸整体贴着画或排到板外，清掉单道的设置 */
 function setNear(f: Feature, on: boolean) {
   f.dimNear = on || undefined;
-  if (doc.dimNear) {
-    doc.dimNear = Object.fromEntries(
-      Object.entries(doc.dimNear).filter(([k]) => !k.includes(`/${f.id}:`)),
-    );
-  }
+  const mine = ([k]: [string, unknown]) => !k.includes(`/${f.id}:`);
+  if (doc.dimNear) doc.dimNear = Object.fromEntries(Object.entries(doc.dimNear).filter(mine));
+  if (doc.dimAt) doc.dimAt = Object.fromEntries(Object.entries(doc.dimAt).filter(mine));
 }
 </script>
 

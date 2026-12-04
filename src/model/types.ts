@@ -93,6 +93,8 @@ export interface ManualDimension {
    * 不设则排到板外
    */
   near?: 'a' | 'b';
+  /** 拖到的尺寸线位置（视图坐标：横向尺寸为 y，竖向为 x），设了就画在这里 */
+  at?: number;
   text?: string;
 }
 

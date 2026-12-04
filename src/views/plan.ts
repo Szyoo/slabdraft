@@ -73,6 +73,32 @@ export function colorAttr(f: Feature): string {
   return c && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c) ? `style="--c:${c}"` : '';
 }
 
+/** 拖到板外的尺寸离板边最远多少 */
+function reachOf(dims: PlacedDim[], W: number, D: number): Record<DimSide, number> {
+  const r = { above: 0, below: 0, left: 0, right: 0 };
+  for (const d of dims) {
+    const v = d.fixedAt;
+    if (v === undefined) continue;
+    if (d.axis === 'x') {
+      r.above = Math.max(r.above, v - D);
+      r.below = Math.max(r.below, -v);
+    } else {
+      r.left = Math.max(r.left, -v);
+      r.right = Math.max(r.right, v - W);
+    }
+  }
+  return r;
+}
+
+/** 视图实际边距：拖到板外的尺寸按比例撑开，再留出文字的位置 */
+export function viewMargin(v: PlanView, k: number): Record<DimSide, number> {
+  const m = { ...v.margin };
+  for (const s of ['above', 'below', 'left', 'right'] as const) {
+    if (v.reach[s] > 0) m[s] = Math.max(m[s], v.reach[s] * k + 8);
+  }
+  return m;
+}
+
 /** 尺寸界线作吸附线：量水平距离的尺寸界线是竖线，反之是横线；起点即被量的点 */
 function extLine(p: Point, axis: 'x' | 'y'): SnapGeom {
   return { kind: 'line', a: p, b: axis === 'x' ? { x: p.x, y: p.y + 1 } : { x: p.x + 1, y: p.y } };
@@ -152,6 +178,8 @@ export interface PlanView {
   manual: Record<string, ResolvedDim>;
   /** 视图四周需要预留的图纸空间（毫米） */
   margin: Record<DimSide, number>;
+  /** 拖到板外的尺寸超出板边多少（视图坐标，实物毫米），排版时按比例加到边距上 */
+  reach: Record<DimSide, number>;
 }
 
 /** 正面视图沿用板面坐标；反面视图从下往上看，左右镜像 */
@@ -535,7 +563,9 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
       dims.splice(i, 1);
       continue;
     }
-    placeNear(d, nearOf(d.key));
+    const at = doc.dimAt?.[d.key];
+    if (at !== undefined) d.fixedAt = at;
+    else placeNear(d, nearOf(d.key));
   }
 
   // 用户添加的尺寸：按引用找回对象上的点或线
@@ -583,8 +613,10 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         ? Math.max(...vals)
         : Math.min(...vals)
       : undefined;
+    const fixedAt = first.md.at;
     for (const m of g) {
       dims.push({
+        fixedAt,
         nearRef,
         axis: m.axis,
         p1: m.p1,
@@ -642,6 +674,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     snaps: snapsView,
     manual: resolvedManual,
     callouts,
+    reach: reachOf(placed, W, D),
     margin: {
       above: Math.max(band('above'), calloutPad),
       below: band('below') + 9,
@@ -655,6 +688,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
 /** 画一个视图，返回图上尺寸界线的吸附目标（图纸坐标） */
 export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): SnapTarget[] {
   const extSnaps: SnapTarget[] = [];
+  const margin = viewMargin(view, frame.k);
   const paper: Affine = { a: frame.k, b: 0, c: 0, d: -frame.k, e: frame.ox, f: frame.oy };
   const d = (p: Path) => toSvgD(transformPath(p, paper));
   const u = frame.u ?? 1;
@@ -749,15 +783,20 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): Sna
     const q = drawDim(g, frame, dim, rest);
     for (const [a, b] of dimSegs[i] ?? []) g.line(a.x, a.y, b.x, b.y, 'hit');
     g.rect(q.l, q.t, q.r - q.l, q.b - q.t, 'hit');
-    svg.group(g, `class="md" data-dim="${manualId}"`);
+    // 连成一串的整串一起选中、移动、删除
+    const chain = dim.chain ? ` data-chain="${view.face}|${dim.chain}"` : '';
+    svg.group(
+      g,
+      `class="md" data-dim="${manualId}" data-axis="${dim.axis}" data-face="${view.face}"${chain}`,
+    );
     obs.boxes.push(q);
   });
   // 引出文字只能放在本视图预留的范围内
   const bounds: Box = {
-    l: frame.ox - view.margin.left,
-    r: frame.ox + view.width * frame.k + view.margin.right,
-    t: frame.oy - view.depth * frame.k - view.margin.above,
-    b: frame.oy + view.margin.below - 8,
+    l: frame.ox - margin.left,
+    r: frame.ox + view.width * frame.k + margin.right,
+    t: frame.oy - view.depth * frame.k - margin.above,
+    b: frame.oy + margin.below - 8,
   };
   const inside = (q: Box) =>
     q.l >= bounds.l && q.r <= bounds.r && q.t >= bounds.t && q.b <= bounds.b;
@@ -814,7 +853,7 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): Sna
     drawLeader(svg, a, chosen.elbow, c.text, w, u);
   }
 
-  const bottom = frame.oy + view.margin.below - 3;
+  const bottom = frame.oy + margin.below - 3;
   svg.text(frame.ox + (view.width * frame.k) / 2, bottom, view.title, 'tl', 'middle');
   return extSnaps;
 }

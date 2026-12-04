@@ -105,6 +105,56 @@ async function pdfAll() {
 
 /** 选在尺寸界线上时，端点就是那道尺寸量到的点 */
 const extRef = (key: string) => key.startsWith('ad:') || key.startsWith('md:');
+
+// 图上选中的尺寸：auto: 开头为部件自带（按标识），其余为自定义尺寸 id；连成一串的整串传入
+const autoKeys = (ids: string[]) => ids.filter((x) => x.startsWith('auto:')).map((x) => x.slice(5));
+const manualIds = (ids: string[]) => new Set(ids.filter((x) => !x.startsWith('auto:')));
+
+function withoutKeys<T>(rec: Record<string, T> | undefined, keys: string[]) {
+  if (!rec) return rec;
+  return Object.fromEntries(Object.entries(rec).filter(([k]) => !keys.includes(k)));
+}
+
+/** 换位置：板外 → 贴着一侧 → 另一侧 → 板外，按第一道的当前状态整串一起换，并取消拖动的位置 */
+function moveDims(ids: string[]) {
+  const b = editor.board;
+  const first = ids[0];
+  if (!first) return;
+  const keys = autoKeys(ids);
+  const mids = manualIds(ids);
+  if (keys.length > 0) {
+    const key = keys[0] as string;
+    const cur = b.dimNear?.[key];
+    const f = b.features.find((x) => key.includes(`/${x.id}:`));
+    const next =
+      cur === 'a' ? 'b' : cur === 'b' ? 'out' : cur === 'out' ? 'a' : f?.dimNear ? 'out' : 'a';
+    b.dimNear = { ...b.dimNear, ...Object.fromEntries(keys.map((k) => [k, next])) };
+    b.dimAt = withoutKeys(b.dimAt, keys);
+  }
+  if (mids.size > 0) {
+    const order = [undefined, 'a', 'b'] as const;
+    const cur = b.dimensions.find((d) => mids.has(d.id))?.near;
+    const near = order[(order.indexOf(cur) + 1) % 3];
+    b.dimensions = b.dimensions.map((d) => (mids.has(d.id) ? { ...d, near, at: undefined } : d));
+  }
+}
+
+function deleteDims(ids: string[]) {
+  const b = editor.board;
+  const keys = autoKeys(ids);
+  const mids = manualIds(ids);
+  if (keys.length > 0) b.hiddenDims = [...(b.hiddenDims ?? []), ...keys];
+  if (mids.size > 0) b.dimensions = b.dimensions.filter((d) => !mids.has(d.id));
+}
+
+/** 拖动：尺寸线放到 at（视图坐标） */
+function dragDims(ids: string[], at: number) {
+  const b = editor.board;
+  const keys = autoKeys(ids);
+  const mids = manualIds(ids);
+  if (keys.length > 0) b.dimAt = { ...b.dimAt, ...Object.fromEntries(keys.map((k) => [k, at])) };
+  if (mids.size > 0) b.dimensions = b.dimensions.map((d) => (mids.has(d.id) ? { ...d, at } : d));
+}
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -188,29 +238,10 @@ const extRef = (key: string) => key.startsWith('ad:') || key.startsWith('md:');
         snaps={sheet.snaps}
         bind:zoom
         bind:measuring
-        onmovedim={(id) => {
-          if (id.startsWith('auto:')) {
-            // 自带尺寸：板外 → 贴着一侧 → 另一侧 → 板外
-            const key = id.slice(5);
-            const cur = editor.board.dimNear?.[key];
-            const f = editor.board.features.find((x) => key.includes(`/${x.id}:`));
-            const next =
-              cur === 'a' ? 'b' : cur === 'b' ? 'out' : cur === 'out' ? 'a' : f?.dimNear ? 'out' : 'a';
-            editor.board.dimNear = { ...editor.board.dimNear, [key]: next };
-            return;
-          }
-          const order = [undefined, 'a', 'b'] as const;
-          editor.board.dimensions = editor.board.dimensions.map((d) =>
-            d.id === id ? { ...d, near: order[(order.indexOf(d.near) + 1) % 3] } : d,
-          );
-        }}
-        ondeletedim={(id) => {
-          if (id.startsWith('auto:')) {
-            editor.board.hiddenDims = [...(editor.board.hiddenDims ?? []), id.slice(5)];
-          } else {
-            editor.board.dimensions = editor.board.dimensions.filter((d) => d.id !== id);
-          }
-        }}
+        views={sheet.views}
+        onmovedim={moveDims}
+        ondeletedim={deleteDims}
+        ondragdim={dragDims}
         onmeasure={(a, b) => {
           const v = sheet.views.find((x) => x.face === a.face);
           if (!v) return;

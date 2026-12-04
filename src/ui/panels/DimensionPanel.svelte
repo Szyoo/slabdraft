@@ -64,12 +64,13 @@ function remove(id: string) {
             class="input w-20 shrink-0 px-1 py-0.5 text-xs"
             aria-label="尺寸位置"
             title="板外：排到桌板外；贴着：画在被量的点旁边"
-            value={md.near ?? 'out'}
+            value={md.at !== undefined ? 'at' : (md.near ?? 'out')}
             onchange={(e) => {
               const v = e.currentTarget.value;
-              doc.dimensions[i] = { ...md, near: v === 'a' || v === 'b' ? v : undefined };
+              doc.dimensions[i] = { ...md, near: v === 'a' || v === 'b' ? v : undefined, at: undefined };
             }}
           >
+            {#if md.at !== undefined}<option value="at" disabled>拖动的位置</option>{/if}
             <option value="out">板外</option>
             <option value="a">贴着{r.axis === 'x' ? '上方' : '左侧'}</option>
             <option value="b">贴着{r.axis === 'x' ? '下方' : '右侧'}</option>

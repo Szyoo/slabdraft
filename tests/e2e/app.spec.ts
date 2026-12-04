@@ -166,3 +166,31 @@ test('尺寸端点可选在其他尺寸的尺寸界线上', async ({ page }) => 
   await expect(page.getByTestId('manual-dim-value')).toHaveText('1400');
   await expect(page.getByTestId('manual-dim-value')).not.toHaveClass(/amber/);
 });
+
+test('连成一串的尺寸整串选中并拖动位置', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  await page.getByRole('button', { name: '＋腰型槽' }).click();
+  await page.getByLabel('位置').selectOption('back');
+  const chain = sheet.locator('[data-chain="top|edge-back"]');
+  await expect(chain).toHaveCount(3);
+  const t = await chain.first().locator('text').boundingBox();
+  if (!t) throw new Error('找不到尺寸');
+  const x = t.x + t.width / 2;
+  const y = t.y + t.height / 2;
+  await page.mouse.click(x, y);
+  await expect(sheet.locator('.md.sel')).toHaveCount(3);
+  const before = await chain.first().locator('line.t').last().boundingBox();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 20, { steps: 5 });
+  await page.mouse.move(x, y + 40, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await chain.first().locator('line.t').last().boundingBox())?.y ?? 0)
+    .toBeGreaterThan((before?.y ?? 0) + 10);
+  // 三段仍在同一条线上
+  const ys = await Promise.all(
+    [0, 1, 2].map(async (i) => (await chain.nth(i).locator('line.t').last().boundingBox())?.y),
+  );
+  expect(new Set(ys.map((v) => Math.round(v ?? 0))).size).toBe(1);
+});

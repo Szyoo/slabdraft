@@ -3,7 +3,7 @@ import { fmt, type Path, toSvgD, transformPath } from '../geometry/path';
 import { profileInset, profilePath, profileText } from '../geometry/profile';
 import type { Board } from '../model/document';
 import type { EdgeProfile, Side, TitleBlock } from '../model/types';
-import { buildPlan, drawPlan, type PlanFace, type PlanView } from '../views/plan';
+import { buildPlan, drawPlan, type PlanFace, type PlanView, viewMargin } from '../views/plan';
 import type { SnapGeom } from '../views/snaps';
 import { esc, SHEET_STYLE, SvgBuilder, textWidth } from './svg';
 
@@ -59,9 +59,10 @@ interface Box {
 }
 
 function viewBox(v: PlanView, k: number): Box {
+  const m = viewMargin(v, k);
   return {
-    w: v.width * k + v.margin.left + v.margin.right,
-    h: v.depth * k + v.margin.above + v.margin.below,
+    w: v.width * k + m.left + m.right,
+    h: v.depth * k + m.above + m.below,
   };
 }
 
@@ -227,16 +228,16 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
     const by = arrangement === 'row' ? cy + (totalH - b.h) / 2 : cy;
     const vs = new SvgBuilder();
     const extSnaps = drawPlan(vs, v, {
-      ox: bx + v.margin.left,
-      oy: by + v.margin.above + v.depth * k,
+      ox: bx + viewMargin(v, k).left,
+      oy: by + viewMargin(v, k).above + v.depth * k,
       k,
       width: v.width,
       depth: v.depth,
       u,
     });
     svg.group(vs, `class="v" style="--u:${fmt(u)}"`);
-    const ox = bx + v.margin.left;
-    const oy = by + v.margin.above + v.depth * k;
+    const ox = bx + viewMargin(v, k).left;
+    const oy = by + viewMargin(v, k).above + v.depth * k;
     sheetViews.push({ face: v.face, ox, oy, k, width: v.width });
     const P = (p: { x: number; y: number }) => ({ x: ox + p.x * k, y: oy - p.y * k });
     for (const t of v.snaps) {

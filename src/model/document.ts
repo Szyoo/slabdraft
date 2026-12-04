@@ -20,6 +20,8 @@ export interface Board {
   hiddenDims?: string[];
   /** 单道自带尺寸的位置：out 板外，a 贴着上方 / 左侧，b 贴着下方 / 右侧 */
   dimNear?: Record<string, 'out' | 'a' | 'b'>;
+  /** 单道自带尺寸拖到的尺寸线位置（视图坐标） */
+  dimAt?: Record<string, number>;
 }
 
 /** 项目文件：一组桌板 */

@@ -332,7 +332,7 @@ describe('连续尺寸', () => {
     ];
     const svg = renderSheet(doc).svg;
     const ys = ['a', 'b'].map((id) => {
-      const g = svg.match(new RegExp(`data-dim="${id}">(.*?)</g>`))?.[1] ?? '';
+      const g = svg.match(new RegExp(`data-dim="${id}"[^>]*>(.*?)</g>`))?.[1] ?? '';
       return g.match(/<line class="t" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1];
     });
     expect(ys[0]).toBeDefined();
@@ -475,7 +475,7 @@ describe('贴着对象的尺寸', () => {
     const ys = ['a', 'b'].map(
       (id) =>
         svg
-          .match(new RegExp(`data-dim="${id}">(.*?)</g>`))?.[1]
+          .match(new RegExp(`data-dim="${id}"[^>]*>(.*?)</g>`))?.[1]
           ?.match(/<line class="t" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1],
     );
     expect(ys[0]).toBeDefined();
@@ -516,5 +516,31 @@ describe('自带尺寸贴着部件画', () => {
     const plan = buildPlan(doc, 'bottom');
     const ys = plan.dims.filter((d) => d.near && d.axis === 'y' && d.side === 'right');
     expect(new Set(ys.map((d) => d.tier)).size).toBeGreaterThan(2);
+  });
+});
+
+describe('拖动尺寸位置', () => {
+  it('尺寸线画在拖到的位置，拖到板外时撑开边距', () => {
+    const doc = createBoard();
+    const at = (x: number) => ({ x, y: 700 });
+    doc.dimensions = [
+      { id: 'a', view: 'top', from: at(0), to: at(300), offset: 0, axis: 'x', at: 400 },
+      { id: 'b', view: 'top', from: at(300), to: at(700), offset: 0, axis: 'x', at: 400 },
+    ];
+    const plan = buildPlan(doc, 'top');
+    const md = plan.dims.filter((d) => d.manualId);
+    expect(md.every((d) => d.fixedAt === 400 && d.tier === 0)).toBe(true);
+    expect(plan.reach.above).toBe(0);
+    for (const d of doc.dimensions) d.at = 900;
+    expect(buildPlan(doc, 'top').reach.above).toBe(200);
+    const svg = renderSheet(doc).svg;
+    expect(svg).toContain('data-chain="top|manual-a"');
+  });
+
+  it('自带尺寸按标识记住拖到的位置', () => {
+    const doc = createBoard();
+    doc.dimAt = { 'top/outline:0': 350 };
+    const d = buildPlan(doc, 'top').dims.find((x) => x.key === 'top/outline:0');
+    expect(d?.fixedAt).toBe(350);
   });
 });

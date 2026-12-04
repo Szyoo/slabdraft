@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { SheetSnap } from '../sheet';
+import type { SheetSnap, SheetView } from '../sheet';
 
 /** 点选结果：对象上的点，或线上的一个位置（t 为 0–1） */
 export interface SnapPick {
@@ -22,10 +22,14 @@ interface Props {
   /** 加尺寸模式：在图上依次选两个点或线 */
   measuring?: boolean;
   onmeasure?: (a: SnapPick, b: SnapPick) => void;
-  /** 在图上选中自定义尺寸后删除 */
-  ondeletedim?: (id: string) => void;
-  /** 选中的自定义尺寸换位置：板外 → 贴着一侧 → 贴着另一侧 */
-  onmovedim?: (id: string) => void;
+  /** 各视图在图纸上的位置，拖动尺寸时换算坐标 */
+  views?: SheetView[];
+  /** 删除图上选中的尺寸（连成一串的整串） */
+  ondeletedim?: (ids: string[]) => void;
+  /** 选中的尺寸换位置：板外 → 贴着一侧 → 贴着另一侧 */
+  onmovedim?: (ids: string[]) => void;
+  /** 拖动选中的尺寸：尺寸线放到视图坐标 at（横向尺寸为 y，竖向为 x） */
+  ondragdim?: (ids: string[], at: number) => void;
 }
 let {
   svg,
@@ -36,27 +40,63 @@ let {
   onmeasure,
   ondeletedim,
   onmovedim,
+  ondragdim,
+  views = [],
 }: Props = $props();
 
-/** 图上点选中的自定义尺寸 */
-let selectedDim = $state<string | null>(null);
+/** 图上选中的尺寸：连成一串的按串选，否则按单道 */
+let selected = $state<{ chain: string | null; id: string } | null>(null);
+/** 选中的尺寸元素（重画后按串或 id 重新找） */
+let selEls = $state<Element[]>([]);
+const selIds = $derived(selEls.map((el) => el.getAttribute('data-dim') ?? ''));
+
+function selectionEls(sel: { chain: string | null; id: string } | null): Element[] {
+  if (!sel || !sheetEl) return [];
+  const q = sel.chain
+    ? `[data-chain="${CSS.escape(sel.chain)}"]`
+    : `[data-dim="${CSS.escape(sel.id)}"]`;
+  return [...sheetEl.querySelectorAll(q)];
+}
 
 function deleteSelected() {
-  if (!selectedDim) return;
-  ondeletedim?.(selectedDim);
-  selectedDim = null;
+  if (selIds.length === 0) return;
+  ondeletedim?.(selIds);
+  selected = null;
 }
 
 // 选中的尺寸标蓝；重画或尺寸已删时同步
 $effect(() => {
   void svg;
-  const id = selectedDim;
+  const els = selectionEls(selected);
   for (const el of sheetEl.querySelectorAll('.md.sel')) el.classList.remove('sel');
-  if (!id) return;
-  const el = sheetEl.querySelector(`[data-dim="${CSS.escape(id)}"]`);
-  if (el) el.classList.add('sel');
-  else selectedDim = null;
+  for (const el of els) el.classList.add('sel');
+  selEls = els;
+  if (selected && els.length === 0) selected = null;
 });
+
+/** 光标下的尺寸 */
+function dimAt(cx: number, cy: number): Element | null {
+  return (
+    document
+      .elementsFromPoint(cx, cy)
+      .find((el) => el.closest('[data-dim]'))
+      ?.closest('[data-dim]') ?? null
+  );
+}
+
+// 拖动选中的尺寸
+let dimDrag: { face: string; axis: string } | null = null;
+let dragFrame = 0;
+function dragTo(cx: number, cy: number) {
+  if (!dimDrag) return;
+  const v = views.find((x) => x.face === dimDrag?.face);
+  if (!v) return;
+  const p = toPaper(cx, cy);
+  const at = dimDrag.axis === 'x' ? (v.oy - p.y) / v.k : (p.x - v.ox) / v.k;
+  const ids = selIds;
+  cancelAnimationFrame(dragFrame);
+  dragFrame = requestAnimationFrame(() => ondragdim?.(ids, Math.round(at)));
+}
 
 let sheetEl: HTMLDivElement;
 let hover = $state<SnapPick | null>(null);
@@ -171,6 +211,16 @@ let dragging = $state(false);
 
 function onPointerDown(e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // 按在选中的尺寸上：拖它，不平移图纸
+  if (!measuring && selected && pointers.size === 0) {
+    const hit = dimAt(e.clientX, e.clientY);
+    if (hit && selEls.includes(hit)) {
+      dimDrag = {
+        face: hit.getAttribute('data-face') ?? 'top',
+        axis: hit.getAttribute('data-axis') ?? 'x',
+      };
+    }
+  }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   downAt = pointers.size === 1 ? { x: e.clientX, y: e.clientY } : null;
   viewport.setPointerCapture(e.pointerId);
@@ -190,6 +240,10 @@ function onPointerMove(e: PointerEvent) {
   if (!prev) return;
   const cur = { x: e.clientX, y: e.clientY };
   pointers.set(e.pointerId, cur);
+  if (dimDrag) {
+    if (downAt && Math.hypot(cur.x - downAt.x, cur.y - downAt.y) >= 5) dragTo(cur.x, cur.y);
+    return;
+  }
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     if (a && b && pinchStart > 0) {
@@ -218,13 +272,13 @@ function onPointerUp(e: PointerEvent) {
     pointers.size === 1 &&
     Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5
   ) {
-    // 点到自定义尺寸就选中，点空白处取消
-    const hit = document
-      .elementsFromPoint(e.clientX, e.clientY)
-      .find((el) => el.closest('[data-dim]'))
-      ?.closest('[data-dim]');
-    selectedDim = hit?.getAttribute('data-dim') ?? null;
+    // 点到尺寸就选中（连成一串的整串选中），点空白处取消
+    const hit = dimAt(e.clientX, e.clientY);
+    selected = hit
+      ? { chain: hit.getAttribute('data-chain'), id: hit.getAttribute('data-dim') ?? '' }
+      : null;
   }
+  dimDrag = null;
   downAt = null;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinchStart = 0;
@@ -235,13 +289,13 @@ function onPointerUp(e: PointerEvent) {
 <svelte:window
   onkeydown={(e) => {
     if (measuring && e.key === 'Escape') cancel();
-    if (!selectedDim) return;
+    if (!selected) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       deleteSelected();
-    } else if (e.key === 'Escape') selectedDim = null;
+    } else if (e.key === 'Escape') selected = null;
   }}
 />
 
@@ -319,14 +373,17 @@ function onPointerUp(e: PointerEvent) {
   <div
     class="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 p-1 text-sm shadow"
   >
-    {#if selectedDim && !measuring}
+    {#if selected && !measuring}
+      <span class="px-1 text-xs text-sky-700"
+        >{selIds.length > 1 ? `已选整串 ${selIds.length} 道，` : ''}按住拖动可移位置</span
+      >
       <button
         class="btn px-2 py-0.5"
-        onclick={() => selectedDim && onmovedim?.(selectedDim)}
-        title="在板外、贴着对象一侧、另一侧之间切换">换位置</button
+        onclick={() => onmovedim?.(selIds)}
+        title="在板外、贴着对象一侧、另一侧之间切换（会取消拖动的位置）">换位置</button
       >
     {/if}
-    {#if selectedDim && !measuring}
+    {#if selected && !measuring}
       <button
         class="btn px-2 py-0.5 text-red-600"
         onclick={deleteSelected}
@@ -359,6 +416,9 @@ function onPointerUp(e: PointerEvent) {
 <style>
 .sheet :global(.md) {
   cursor: pointer;
+}
+.sheet :global(.md.sel) {
+  cursor: move;
 }
 .sheet :global(.md:hover .t),
 .sheet :global(.md.sel .t) {

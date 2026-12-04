@@ -24,6 +24,8 @@ export interface LinearDim {
   near?: boolean;
   /** 贴着画时一串尺寸共用的基准（视图坐标，横向尺寸为 y、竖向为 x），不设取本道两点 */
   nearRef?: number;
+  /** 用户拖到的尺寸线位置（视图坐标，横向尺寸为 y、竖向为 x），设了就画在这里 */
+  fixedAt?: number;
 }
 
 export interface PlacedDim extends LinearDim {
@@ -56,6 +58,11 @@ export function placeDims(dims: LinearDim[]): PlacedDim[] {
   for (const d of dims) {
     const v = dimValue(d);
     if (v < 0.05) continue;
+    // 拖到指定位置的不分层
+    if (d.fixedAt !== undefined) {
+      out.push({ ...d, tier: 0 });
+      continue;
+    }
     const a = d.axis === 'x' ? Math.min(d.p1.x, d.p2.x) : Math.min(d.p1.y, d.p2.y);
     // 贴着对象的按基准线分组，在那里另起层，不占板外的层
     const sk = d.near ? `near|${d.side}|${formatMm(d.nearRef ?? 0)}` : d.side;
@@ -95,7 +102,9 @@ export interface Box {
 
 export function tierCount(dims: PlacedDim[], side: DimSide): number {
   let n = 0;
-  for (const d of dims) if (d.side === side && !d.near) n = Math.max(n, d.tier + 1);
+  for (const d of dims) {
+    if (d.side === side && !d.near && d.fixedAt === undefined) n = Math.max(n, d.tier + 1);
+  }
   return n;
 }
 
@@ -211,6 +220,40 @@ function dimGeometry(f: ViewFrame, d: PlacedDim): DimGeometry {
   const GAP = GAP0 * u;
   const EXT = EXT0 * u;
   const near = (NEAR_GAP + d.tier * DIM_STEP) * u;
+  if (d.fixedAt !== undefined) {
+    // 拖到的位置：尺寸界线从各点伸向尺寸线
+    const fx = toPaper(f, { x: d.fixedAt, y: d.fixedAt });
+    if (d.axis === 'x') {
+      const y = fx.y;
+      const [l, r] = a.x <= b.x ? [a.x, b.x] : [b.x, a.x];
+      const segs: Segment[] = [a, b].map((p) => {
+        const s = y >= p.y ? 1 : -1;
+        return [
+          { x: p.x, y: p.y + s * Math.min(GAP, Math.abs(y - p.y)) },
+          { x: p.x, y: y + s * EXT },
+        ];
+      });
+      segs.push([
+        { x: l, y },
+        { x: r, y },
+      ]);
+      return { at: y, lo: l, hi: r, segs };
+    }
+    const x = fx.x;
+    const [t, bt] = a.y <= b.y ? [a.y, b.y] : [b.y, a.y];
+    const segs: Segment[] = [a, b].map((p) => {
+      const s = x >= p.x ? 1 : -1;
+      return [
+        { x: p.x + s * Math.min(GAP, Math.abs(x - p.x)), y: p.y },
+        { x: x + s * EXT, y: p.y },
+      ];
+    });
+    segs.push([
+      { x, y: t },
+      { x, y: bt },
+    ]);
+    return { at: x, lo: t, hi: bt, segs };
+  }
   if (d.axis === 'x') {
     const ref = d.nearRef !== undefined ? toPaper(f, { x: 0, y: d.nearRef }).y : undefined;
     const y = d.near
