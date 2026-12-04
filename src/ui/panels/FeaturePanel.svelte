@@ -12,6 +12,7 @@ import {
   liftFrameIssues,
   newId,
   placementAxes,
+  resolvePlacement,
 } from '../../features';
 import { outlineSize } from '../../geometry/outline';
 import type { Board } from '../../model/document';
@@ -23,6 +24,36 @@ interface Props {
   selected: string | null;
 }
 let { doc = $bindable(), selected = $bindable() }: Props = $props();
+
+/** 横向、纵向定位的选项 */
+const AXES = [
+  {
+    key: 'x',
+    name: '横向',
+    options: [
+      ['left', '距左边'],
+      ['right', '距右边'],
+      ['center', '距中线'],
+    ],
+  },
+  {
+    key: 'y',
+    name: '纵向',
+    options: [
+      ['front', '距前边'],
+      ['back', '距后边'],
+      ['center', '距中线'],
+    ],
+  },
+] as const;
+
+/** 开启居中：对齐板的中线，板尺寸变化后仍居中；关闭时从左 / 前边量，保持当前位置不跳 */
+function setCentered(f: Feature, key: 'x' | 'y', on: boolean) {
+  const pos = Math.round(resolvePlacement(f.placement, outlineSize(doc))[key] * 10) / 10;
+  if (key === 'x')
+    f.placement.x = on ? { from: 'center', offset: 0 } : { from: 'left', offset: pos };
+  else f.placement.y = on ? { from: 'center', offset: 0 } : { from: 'front', offset: pos };
+}
 
 /** 按型号填入桌架参数，外沿距按板宽重新选一个可调范围内的值 */
 function applyPreset(f: Feature, name: string) {
@@ -335,32 +366,32 @@ function setEdge(f: Feature, v: string) {
       {#if axes.x || axes.y}
         <span class="field-label mt-1 font-medium text-stone-700">定位（到中心）</span>
       {/if}
-      {#if axes.x}
-        <div class="grid2">
-          <label class="field">
-            <span class="field-label">横向基准</span>
-            <select class="input" bind:value={f.placement.x.from}>
-              <option value="left">距左边</option>
-              <option value="right">距右边</option>
-              <option value="center">距中线</option>
-            </select>
-          </label>
-          <Num label="距离" bind:value={f.placement.x.offset} />
-        </div>
-      {/if}
-      {#if axes.y}
-        <div class="grid2">
-          <label class="field">
-            <span class="field-label">纵向基准</span>
-            <select class="input" bind:value={f.placement.y.from}>
-              <option value="front">距前边</option>
-              <option value="back">距后边</option>
-              <option value="center">距中线</option>
-            </select>
-          </label>
-          <Num label="距离" bind:value={f.placement.y.offset} />
-        </div>
-      {/if}
+      {#each AXES as ax (ax.key)}
+        {#if axes[ax.key]}
+          {@const pl = f.placement[ax.key]}
+          {@const centered = pl.from === 'center' && pl.offset === 0}
+          <div class="grid grid-cols-[auto_1fr_1fr] items-end gap-2">
+            <label class="mb-1.5 flex items-center gap-1 text-sm whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={centered}
+                aria-label="{ax.name}居中"
+                onchange={(e) => setCentered(f, ax.key, e.currentTarget.checked)}
+              />
+              {ax.name}居中
+            </label>
+            {#if !centered}
+              <label class="field">
+                <span class="field-label">{ax.name}基准</span>
+                <select class="input" bind:value={f.placement[ax.key].from}>
+                  {#each ax.options as [v, l] (v)}<option value={v}>{l}</option>{/each}
+                </select>
+              </label>
+              <Num label="距离" bind:value={f.placement[ax.key].offset} />
+            {/if}
+          </div>
+        {/if}
+      {/each}
       {#if !edge && (f.kind === 'slot' || f.kind === 'rectCut' || f.kind === 'trapezoid' || f.kind === 'channel')}
         <Num label="旋转" unit="°" bind:value={f.placement.rotation} step={15} />
       {/if}

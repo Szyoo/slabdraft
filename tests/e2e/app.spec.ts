@@ -91,3 +91,17 @@ test('升降桌架按型号填入并可增删对称孔', async ({ page }) => {
   await page.getByTitle('删除这对孔').first().click();
   await expect(sheet).toContainText('12×Ø5 深15 螺丝孔');
 });
+
+test('定位可开启居中，关闭后保持原位', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  await page.getByRole('button', { name: '＋圆孔' }).click();
+  const cx = page.getByRole('checkbox', { name: '横向居中' });
+  await expect(cx).not.toBeChecked();
+  await cx.check();
+  // 板宽 1400，居中后横向尺寸为 700
+  await expect(sheet).toContainText('700');
+  await expect(page.getByLabel('横向基准')).toHaveCount(0);
+  await cx.uncheck();
+  await expect(page.getByLabel('横向基准')).toHaveValue('left');
+  await expect(page.getByRole('spinbutton', { name: '距离 mm' }).first()).toHaveValue('700');
+});

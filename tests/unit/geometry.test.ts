@@ -167,6 +167,16 @@ describe('特征', () => {
     expect(featureCallout(f)).toBe('2×加强筋 500×40');
   });
 
+  it('加强筋默认前后居中，板深变化后仍居中', () => {
+    const f = createFeature('batten', size);
+    if (f.kind !== 'batten') throw new Error();
+    expect(f.placement.y).toEqual({ from: 'center', offset: 0 });
+    expect(featureInstances(f, size).map((i) => i.origin.y)).toEqual([350, 350]);
+    expect(featureInstances(f, { width: 1400, depth: 800 }).map((i) => i.origin.y)).toEqual([
+      400, 400,
+    ]);
+  });
+
   it('升降桌架整体居中对称，按外沿距与孔线定位（Pro/Max 默认）', () => {
     const f = createFeature('liftFrame', size);
     if (f.kind !== 'liftFrame') throw new Error();
