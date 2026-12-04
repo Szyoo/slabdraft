@@ -22,6 +22,8 @@ interface Props {
   /** 加尺寸模式：在图上依次选两个点或线 */
   measuring?: boolean;
   onmeasure?: (a: SnapPick, b: SnapPick) => void;
+  /** 在图上选中自定义尺寸后删除 */
+  ondeletedim?: (id: string) => void;
 }
 let {
   svg,
@@ -30,7 +32,28 @@ let {
   zoom = $bindable(1),
   measuring = $bindable(false),
   onmeasure,
+  ondeletedim,
 }: Props = $props();
+
+/** 图上点选中的自定义尺寸 */
+let selectedDim = $state<string | null>(null);
+
+function deleteSelected() {
+  if (!selectedDim) return;
+  ondeletedim?.(selectedDim);
+  selectedDim = null;
+}
+
+// 选中的尺寸标蓝；重画或尺寸已删时同步
+$effect(() => {
+  void svg;
+  const id = selectedDim;
+  for (const el of sheetEl.querySelectorAll('.md.sel')) el.classList.remove('sel');
+  if (!id) return;
+  const el = sheetEl.querySelector(`[data-dim="${CSS.escape(id)}"]`);
+  if (el) el.classList.add('sel');
+  else selectedDim = null;
+});
 
 let sheetEl: HTMLDivElement;
 let hover = $state<SnapPick | null>(null);
@@ -185,6 +208,18 @@ function onPointerUp(e: PointerEvent) {
     Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5
   ) {
     pick(e.clientX, e.clientY);
+  } else if (
+    !measuring &&
+    downAt &&
+    pointers.size === 1 &&
+    Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5
+  ) {
+    // 点到自定义尺寸就选中，点空白处取消
+    const hit = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((el) => el.closest('[data-dim]'))
+      ?.closest('[data-dim]');
+    selectedDim = hit?.getAttribute('data-dim') ?? null;
   }
   downAt = null;
   pointers.delete(e.pointerId);
@@ -196,6 +231,13 @@ function onPointerUp(e: PointerEvent) {
 <svelte:window
   onkeydown={(e) => {
     if (measuring && e.key === 'Escape') cancel();
+    if (!selectedDim) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      deleteSelected();
+    } else if (e.key === 'Escape') selectedDim = null;
   }}
 />
 
@@ -273,6 +315,13 @@ function onPointerUp(e: PointerEvent) {
   <div
     class="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 p-1 text-sm shadow"
   >
+    {#if selectedDim && !measuring}
+      <button
+        class="btn px-2 py-0.5 text-red-600"
+        onclick={deleteSelected}
+        title="删除图上选中的尺寸（Delete 键也可）">删除尺寸</button
+      >
+    {/if}
     {#if measuring}
       <span class="px-1 text-xs text-sky-700">
         {first ? '选第二个点或线（Esc 重选）' : '选第一个点或线（Esc 退出）'}
@@ -293,3 +342,19 @@ function onPointerUp(e: PointerEvent) {
     <button class="btn px-2 py-0.5" onclick={() => zoomAt(zoom * 1.25)} title="放大">＋</button>
   </div>
 </div>
+
+<style>
+.sheet :global(.md) {
+  cursor: pointer;
+}
+.sheet :global(.md:hover .t),
+.sheet :global(.md.sel .t) {
+  stroke: #0284c7;
+}
+.sheet :global(.md:hover .ar),
+.sheet :global(.md.sel .ar),
+.sheet :global(.md:hover text),
+.sheet :global(.md.sel text) {
+  fill: #0284c7;
+}
+</style>

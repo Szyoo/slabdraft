@@ -105,3 +105,24 @@ test('定位可开启居中，关闭后保持原位', async ({ page }) => {
   await expect(page.getByLabel('横向基准')).toHaveValue('left');
   await expect(page.getByRole('spinbutton', { name: '距离 mm' }).first()).toHaveValue('700');
 });
+
+test('图上添加尺寸后可点选删除', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  const outline = sheet.locator('.v .o').first();
+  const box = await outline.boundingBox();
+  if (!box) throw new Error('找不到外形');
+  await page.getByRole('button', { name: '＋尺寸' }).click();
+  // 依次点正面视图左下角、右下角
+  await page.mouse.click(box.x + 1, box.y + box.height - 1);
+  await page.mouse.click(box.x + box.width - 1, box.y + box.height - 1);
+  await expect(page.getByTestId('manual-dim')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  const dim = sheet.locator('[data-dim] text').first();
+  await expect(dim).toBeVisible();
+  const tb = await dim.boundingBox();
+  if (!tb) throw new Error('找不到尺寸文字');
+  await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
+  await page.getByRole('button', { name: '删除尺寸' }).click();
+  await expect(page.getByTestId('manual-dim')).toHaveCount(0);
+  await expect(sheet.locator('[data-dim]')).toHaveCount(0);
+});

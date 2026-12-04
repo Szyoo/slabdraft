@@ -512,10 +512,18 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   view.dims.forEach((dim, i) => {
     // 自身的尺寸线不算障碍
     const own = new Set(dimSegs[i]);
-    const q = drawDim(svg, frame, dim, {
-      boxes: obs.boxes,
-      segs: obs.segs.filter((sg) => !own.has(sg)),
-    });
+    const rest = { boxes: obs.boxes, segs: obs.segs.filter((sg) => !own.has(sg)) };
+    const manualId = dim.chain?.startsWith('manual-') ? dim.chain.slice(7) : null;
+    if (!manualId) {
+      obs.boxes.push(drawDim(svg, frame, dim, rest));
+      return;
+    }
+    // 自定义尺寸包一层，加上看不见的点选区域，图上点它可选中、删除
+    const g = new SvgBuilder();
+    const q = drawDim(g, frame, dim, rest);
+    for (const [a, b] of dimSegs[i] ?? []) g.line(a.x, a.y, b.x, b.y, 'hit');
+    g.rect(q.l, q.t, q.r - q.l, q.b - q.t, 'hit');
+    svg.group(g, `class="md" data-dim="${manualId}"`);
     obs.boxes.push(q);
   });
   // 引出文字只能放在本视图预留的范围内

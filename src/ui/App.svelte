@@ -162,6 +162,9 @@ async function pdfAll() {
         snaps={sheet.snaps}
         bind:zoom
         bind:measuring
+        ondeletedim={(id) => {
+          editor.board.dimensions = editor.board.dimensions.filter((d) => d.id !== id);
+        }}
         onmeasure={(a, b) => {
           const v = sheet.views.find((x) => x.face === a.face);
           if (!v) return;

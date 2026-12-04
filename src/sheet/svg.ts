@@ -17,6 +17,8 @@ export const SHEET_STYLE = `
 .sd .tx{font-size:3px}
 .sd .ts{font-size:2.5px}
 .sd .tl{font-size:4px;font-weight:600}
+.sd .hit{fill:#000;fill-opacity:0;stroke:#000;stroke-opacity:0;stroke-width:2.5px;pointer-events:all}
+.sd .v .hit{stroke-width:calc(2.5px*var(--u))}
 .sd .v .o{stroke-width:calc(.5px*var(--u))}
 .sd .v .f{stroke-width:calc(.35px*var(--u))}
 .sd .v .h{stroke-width:calc(.25px*var(--u));stroke-dasharray:calc(2.4px*var(--u)) calc(1.2px*var(--u))}
