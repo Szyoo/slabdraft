@@ -50,6 +50,19 @@ export async function rasterize(
   }
 }
 
+/**
+ * 按标注倍率取位图分辨率：标注缩小到 1/z 时分辨率提高到 z 倍，放大看仍清楚；
+ * 受浏览器画布大小限制（单边 16000、总像素 1 亿），超出时取上限
+ */
+export function rasterDpi(paper: { width: number; height: number }, zoom = 1): number {
+  const want = 300 * Math.max(1, zoom);
+  const inW = paper.width / 25.4;
+  const inH = paper.height / 25.4;
+  const maxBySide = 16000 / Math.max(inW, inH);
+  const maxByArea = Math.sqrt(1e8 / (inW * inH));
+  return Math.floor(Math.min(want, maxBySide, maxByArea));
+}
+
 export async function exportPng(
   svg: string,
   paper: { width: number; height: number },
@@ -63,16 +76,17 @@ export async function exportPng(
 }
 
 /**
- * PDF：每块桌板一页，以 300 dpi 位图嵌入。图纸含中文，jsPDF 内置字体不支持中文，
+ * PDF：每块桌板一页，以位图嵌入（300 dpi，标注缩小导出时相应提高）。图纸含中文，jsPDF 内置字体不支持中文，
  * 矢量导出需要嵌入整套中文字体，体积过大，暂用位图保证显示正确。
  */
 export async function exportPdf(
   sheets: Array<{ svg: string; paper: { width: number; height: number } }>,
   name: string,
+  zoom = 1,
 ) {
   let pdf: jsPDF | null = null;
   for (const { svg, paper } of sheets) {
-    const canvas = await rasterize(svg, paper, 300);
+    const canvas = await rasterize(svg, paper, rasterDpi(paper, zoom));
     const orientation = paper.width > paper.height ? 'landscape' : 'portrait';
     const format: [number, number] = [paper.width, paper.height];
     if (!pdf) pdf = new jsPDF({ orientation, unit: 'mm', format });

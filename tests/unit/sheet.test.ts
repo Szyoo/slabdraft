@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { placeDims } from '../../src/dimension';
-import { parseProject } from '../../src/export';
+import { parseProject, rasterDpi } from '../../src/export';
 import { createFeature } from '../../src/features';
 import { createBoard, createProject } from '../../src/model/document';
 import { paperToBoard, profileGroups, renderSheet } from '../../src/sheet';
@@ -270,5 +270,19 @@ describe('自定义尺寸', () => {
     const b = paperToBoard(v, corner.geom.p);
     expect(Math.round(b.x)).toBe(0);
     expect(Math.round(b.y)).toBe(0);
+  });
+});
+
+describe('导出标注倍率', () => {
+  it('标注按倍率缩小，位图分辨率相应提高并受画布上限约束', () => {
+    const doc = createBoard();
+    expect(renderSheet(doc, 1 / 7).svg).toContain('--u:0.143');
+    const a3 = { width: 420, height: 297 };
+    expect(rasterDpi(a3, 1)).toBe(300);
+    expect(rasterDpi(a3, 2)).toBe(600);
+    const hi = rasterDpi(a3, 7);
+    expect(hi).toBeGreaterThan(600);
+    const px = (a3.width / 25.4) * hi * ((a3.height / 25.4) * hi);
+    expect(px).toBeLessThanOrEqual(1e8);
   });
 });

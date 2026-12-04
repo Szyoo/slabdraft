@@ -1,6 +1,14 @@
 <script lang="ts">
 import { Editor } from '../editor/store.svelte';
-import { baseName, exportJson, exportPdf, exportPng, exportSvg, parseProject } from '../export';
+import {
+  baseName,
+  exportJson,
+  exportPdf,
+  exportPng,
+  exportSvg,
+  parseProject,
+  rasterDpi,
+} from '../export';
 import { newId } from '../features';
 import { paperToBoard, renderSheet } from '../sheet';
 import BoardTabs from './BoardTabs.svelte';
@@ -24,8 +32,14 @@ $effect(() => {
   return () => clearTimeout(t);
 });
 const sheet = $derived(renderSheet(editor.board, 1 / Math.max(1, settledZoom)));
-/** 导出用标准大小的标注 */
-const exportSheet = () => renderSheet(editor.board);
+/** 导出时的标注倍率：0 跟随当前查看倍率，否则为百分比；标注按此倍率缩小，与在该倍率下看到的一致 */
+const EXPORT_ZOOMS = [100, 150, 200, 300, 400, 500, 600, 700, 800];
+let exportPct = $state(Number(localStorage.getItem('slabdraft.exportZoom') ?? 100) || 0);
+$effect(() => {
+  localStorage.setItem('slabdraft.exportZoom', String(exportPct));
+});
+const exportZoom = $derived(Math.max(1, exportPct === 0 ? settledZoom : exportPct / 100));
+const exportSheet = (b = editor.board) => renderSheet(b, 1 / exportZoom);
 let message = $state<{ kind: 'error' | 'info'; text: string } | null>(null);
 let busy = $state(false);
 let fileInput: HTMLInputElement;
@@ -85,8 +99,8 @@ const projectName = $derived(baseName(editor.project.boards[0] ?? editor.board))
 
 /** 导出全部桌板为多页 PDF */
 async function pdfAll() {
-  const sheets = editor.project.boards.map((b) => renderSheet(b));
-  await exportPdf(sheets, editor.project.boards.length > 1 ? projectName : name);
+  const sheets = editor.project.boards.map((b) => exportSheet(b));
+  await exportPdf(sheets, editor.project.boards.length > 1 ? projectName : name, exportZoom);
 }
 </script>
 
@@ -114,6 +128,15 @@ async function pdfAll() {
     >
     <span class="flex-1"></span>
     <span class="text-xs text-stone-500">比例 1:{sheet.scale} · {editor.board.title.paper}</span>
+    <label class="flex items-center gap-1 text-xs text-stone-500" title="导出时箭头、文字等标注的大小，与在该显示倍率下看到的一致">
+      导出标注
+      <select class="input px-1 py-0.5 text-xs" bind:value={exportPct} aria-label="导出标注倍率">
+        <option value={0}>跟随当前（{Math.round(Math.max(1, settledZoom) * 100)}%）</option>
+        {#each EXPORT_ZOOMS as z (z)}
+          <option value={z}>{z === 100 ? '100%（标准）' : `${z}%`}</option>
+        {/each}
+      </select>
+    </label>
     <button
       class="btn btn-primary"
       disabled={busy}
@@ -127,7 +150,7 @@ async function pdfAll() {
       onclick={() =>
         run(() => {
           const s = exportSheet();
-          return exportPng(s.svg, s.paper, name);
+          return exportPng(s.svg, s.paper, name, rasterDpi(s.paper, exportZoom));
         })}>PNG</button
     >
     <button class="btn" onclick={() => exportSvg(exportSheet().svg, name)}>SVG</button>
