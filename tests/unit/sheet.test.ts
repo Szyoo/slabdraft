@@ -357,6 +357,27 @@ describe('部件自带尺寸', () => {
     expect(renderSheet(doc).svg).toContain(`data-dim="auto:top/${f.id}:1"`);
   });
 
+  it('可一键清空某个部件的尺寸，桌沿开口也不进连续尺寸', () => {
+    const doc = createBoard();
+    const f = createFeature('liftFrame', size);
+    const s = createFeature('slot', size);
+    s.edge = 'back';
+    doc.features.push(f, s);
+    const count = () =>
+      [...buildPlan(doc, 'bottom').dims, ...buildPlan(doc, 'top').dims].filter((d) =>
+        d.key?.includes(`/${f.id}:`),
+      ).length;
+    const edgeDims = () => buildPlan(doc, 'top').dims.filter((d) => d.chain === 'edge-back').length;
+    expect(count()).toBeGreaterThan(5);
+    expect(edgeDims()).toBe(3);
+    f.hideDims = true;
+    s.hideDims = true;
+    expect(count()).toBe(0);
+    expect(edgeDims()).toBe(0);
+    // 引出标注保留
+    expect(renderSheet(doc).svg).toContain('螺丝孔');
+  });
+
   it('桌架尺寸可改标在右侧', () => {
     const doc = createBoard();
     const f = createFeature('liftFrame', size);

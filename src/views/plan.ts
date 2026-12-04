@@ -245,6 +245,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     const first = df.instances[0];
     if (!first) continue;
     const keyFrom = dims.length;
+    const openFrom = edgeOf(f) ? openings[edgeOf(f) as Side].length : 0;
     // 尺寸标在视图左侧还是右侧：选了时取最靠该侧的一件，从该侧板边量
     const R = f.dimSide === 'right';
     const pickSide = f.dimSide
@@ -408,6 +409,12 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     }
     const anchor = first.anchor;
     callouts.push({ anchor, text: featureCallout(f), dir: anchor.x > W * 0.75 ? -1 : 1 });
+    // 清空了这个部件的尺寸：去掉刚加的尺寸，桌沿开口也不进连续尺寸
+    if (f.hideDims) {
+      dims.length = keyFrom;
+      if (edge) openings[edge].length = openFrom;
+      continue;
+    }
     // 部件自带尺寸的标识，图上删除后按它隐藏
     for (let k = keyFrom; k < dims.length; k++) {
       const d = dims[k];

@@ -139,3 +139,16 @@ test('图上添加尺寸后可点选删除', async ({ page }) => {
   await page.getByRole('button', { name: '全部恢复' }).click();
   await expect(sheet.locator('[data-dim^="auto:top/outline:0"]')).toHaveCount(1);
 });
+
+test('一键清空部件尺寸并恢复', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  const autoDims = sheet.locator('[data-dim^="auto:"]');
+  const base = await autoDims.count();
+  await page.getByRole('button', { name: '＋圆孔' }).click();
+  await expect(autoDims).toHaveCount(base + 2);
+  await page.getByRole('button', { name: '清空这个部件的尺寸' }).click();
+  await expect(autoDims).toHaveCount(base);
+  await expect(sheet).toContainText('Ø60 通');
+  await page.getByRole('button', { name: '恢复尺寸' }).click();
+  await expect(autoDims).toHaveCount(base + 2);
+});

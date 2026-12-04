@@ -50,6 +50,8 @@ export interface FeatureBase<K extends string, P> {
   color?: string;
   /** 自带尺寸标在视图左侧还是右侧；不设按定位参考边（桌架默认左侧） */
   dimSide?: 'left' | 'right';
+  /** 图上不标这个部件的自带尺寸 */
+  hideDims?: boolean;
   face: Face;
   /**
    * 开在桌沿：参考点落在该边上，形状从边向板内延伸、靠边一侧敞开；

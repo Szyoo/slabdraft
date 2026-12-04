@@ -123,6 +123,14 @@ const LINE_COLORS: Array<[string, string]> = [
   ['#ea580c', '橙'],
   ['#9333ea', '紫'],
 ];
+
+/** 恢复部件的自带尺寸，连同图上单独删掉的 */
+function showDims(f: Feature) {
+  f.hideDims = undefined;
+  if (doc.hiddenDims?.length) {
+    doc.hiddenDims = doc.hiddenDims.filter((k) => !k.includes(`/${f.id}:`));
+  }
+}
 </script>
 
 <section class="panel">
@@ -181,7 +189,18 @@ const LINE_COLORS: Array<[string, string]> = [
         {/if}
       </div>
 
-      {#if !edge}
+      <div class="flex items-center gap-2 text-sm">
+        {#if f.hideDims}
+          <span class="text-xs text-stone-500">图上已清空这个部件的尺寸</span>
+          <button class="btn px-2 py-0.5 text-xs" onclick={() => showDims(f)}>恢复尺寸</button>
+        {:else}
+          <button class="btn px-2 py-0.5 text-xs" onclick={() => (f.hideDims = true)}
+            >清空这个部件的尺寸</button
+          >
+        {/if}
+      </div>
+
+      {#if !edge && !f.hideDims}
         <label class="field">
           <span class="field-label">图上尺寸标在</span>
           <select
