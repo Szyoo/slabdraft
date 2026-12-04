@@ -2,7 +2,7 @@
 import { Editor } from '../editor/store.svelte';
 import { baseName, exportJson, exportPdf, exportPng, exportSvg, parseProject } from '../export';
 import { newId } from '../features';
-import { renderSheet } from '../sheet';
+import { paperToBoard, renderSheet } from '../sheet';
 import BoardTabs from './BoardTabs.svelte';
 import DimensionPanel from './panels/DimensionPanel.svelte';
 import FeaturePanel from './panels/FeaturePanel.svelte';
@@ -163,9 +163,19 @@ async function pdfAll() {
         bind:zoom
         bind:measuring
         onmeasure={(a, b) => {
+          const v = sheet.views.find((x) => x.face === a.face);
+          if (!v) return;
           editor.board.dimensions = [
             ...editor.board.dimensions,
-            { id: newId(), view: a.face, from: a.board, to: b.board, offset: 0 },
+            {
+              id: newId(),
+              view: a.face,
+              a: { key: a.key, t: a.t },
+              b: { key: b.key, t: b.t },
+              from: paperToBoard(v, a.at),
+              to: paperToBoard(v, b.at),
+              offset: 0,
+            },
           ];
         }}
       />

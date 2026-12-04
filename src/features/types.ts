@@ -21,7 +21,7 @@ export type TrapezoidFeature = FeatureBase<'trapezoid', { width1: Mm; width2: Mm
 export type ChannelFeature = FeatureBase<'channel', { length: Mm; width: Mm }>;
 /**
  * 加强筋：装在板底的长条，只关心长、宽与位置。
- * direction 为长度方向，定位取中心。
+ * direction 为长度方向，定位取中心；symmetric 时按板宽中线左右对称各一条，改一条两条同步。
  */
 export type BattenFeature = FeatureBase<
   'batten',
@@ -29,6 +29,7 @@ export type BattenFeature = FeatureBase<
     direction: 'x' | 'y';
     length: Mm;
     width: Mm;
+    symmetric: boolean;
   }
 >;
 /**

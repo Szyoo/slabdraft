@@ -72,13 +72,22 @@ export function instanceOrigins(f: Feature, size: Size): Point[] {
     return [{ x: size.width / 2, y: l.columnY }];
   }
   const a = f.array;
-  if (!a) return [base];
-  const nx = Math.max(1, Math.floor(a.countX));
-  const ny = Math.max(1, Math.floor(a.countY));
   const out: Point[] = [];
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      out.push({ x: base.x + i * a.pitchX, y: base.y + j * a.pitchY });
+  if (!a) out.push(base);
+  else {
+    const nx = Math.max(1, Math.floor(a.countX));
+    const ny = Math.max(1, Math.floor(a.countY));
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        out.push({ x: base.x + i * a.pitchX, y: base.y + j * a.pitchY });
+      }
+    }
+  }
+  // 左右对称的加强筋：按板宽中线镜像出另一条
+  if (f.kind === 'batten' && f.params.symmetric) {
+    for (const p of [...out]) {
+      const m = { x: size.width - p.x, y: p.y };
+      if (!out.some((q) => Math.abs(q.x - m.x) < 1e-6 && Math.abs(q.y - m.y) < 1e-6)) out.push(m);
     }
   }
   return out;
@@ -355,8 +364,11 @@ export function featureCallout(f: Feature): string {
 
 export function instanceCount(f: Feature): number {
   if (f.kind === 'liftFrame') return 1;
-  if (!f.array) return 1;
-  return Math.max(1, Math.floor(f.array.countX)) * Math.max(1, Math.floor(f.array.countY));
+  const n = f.array
+    ? Math.max(1, Math.floor(f.array.countX)) * Math.max(1, Math.floor(f.array.countY))
+    : 1;
+  // 对称加强筋落在中线上时只有一条，这里按两条计（中线上放对称筋没有意义）
+  return f.kind === 'batten' && f.params.symmetric ? n * 2 : n;
 }
 
 let seq = 0;
@@ -415,6 +427,7 @@ export function createFeature(kind: FeatureKind, size: Size): Feature {
           direction: 'y',
           length: Math.max(50, Math.round((size.depth * 0.8) / 10) * 10),
           width: 40,
+          symmetric: true,
         },
       };
     case 'liftFrame':

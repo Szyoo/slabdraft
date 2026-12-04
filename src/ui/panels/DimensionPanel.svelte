@@ -2,13 +2,14 @@
 import { formatMm } from '../../dimension';
 import type { Board } from '../../model/document';
 import type { ManualDimension } from '../../model/types';
-import { manualAxis } from '../../views/plan';
+import { manualValue, resolveManual, targetMap } from '../../views/snaps';
 
 let { doc = $bindable(), measuring = $bindable(false) }: { doc: Board; measuring: boolean } =
   $props();
 
-function value(md: ManualDimension): number {
-  return manualAxis(md) === 'x' ? Math.abs(md.to.x - md.from.x) : Math.abs(md.to.y - md.from.y);
+const maps = $derived({ top: targetMap(doc, 'top'), bottom: targetMap(doc, 'bottom') });
+function resolved(md: ManualDimension) {
+  return resolveManual(md, md.view === 'bottom' ? maps.bottom : maps.top);
 }
 
 function remove(id: string) {
@@ -27,11 +28,12 @@ function remove(id: string) {
   </div>
   {#if doc.dimensions.length === 0}
     <p class="text-xs text-stone-400">
-      在图上依次点两个点添加尺寸，会吸附到角点、开口边和孔心；按两点相差较大的方向标水平或竖直尺寸。
+      在图上依次选两个点或线添加尺寸：点吸附角点、开口边和孔心，线可选水平或竖直的边（竖线之间量水平距离）。尺寸跟着所选对象移动。
     </p>
   {:else}
     <ul class="flex flex-col gap-1.5">
       {#each doc.dimensions as md, i (md.id)}
+        {@const r = resolved(md)}
         <li class="flex items-center gap-1.5 text-sm" data-testid="manual-dim">
           <span class="w-10 shrink-0 text-xs text-stone-500"
             >{md.view === 'bottom' ? '反面' : '正面'}</span
@@ -39,7 +41,9 @@ function remove(id: string) {
           <select
             class="input w-16 shrink-0 px-1 py-0.5 text-xs"
             aria-label="尺寸方向"
-            value={manualAxis(md)}
+            value={r.axis}
+            disabled={r.axisLocked}
+            title={r.axisLocked ? '选了线时方向由线决定' : ''}
             onchange={(e) => {
               doc.dimensions[i] = { ...md, axis: e.currentTarget.value as 'x' | 'y' };
             }}
@@ -47,7 +51,11 @@ function remove(id: string) {
             <option value="x">水平</option>
             <option value="y">竖直</option>
           </select>
-          <span class="w-14 shrink-0 text-right tabular-nums">{formatMm(value(md))}</span>
+          <span
+            class="w-14 shrink-0 text-right tabular-nums {r.detached ? 'text-amber-600' : ''}"
+            title={r.detached ? '引用的对象已删除，尺寸留在原位' : ''}
+            data-testid="manual-dim-value">{formatMm(manualValue(r))}</span
+          >
           <input
             class="input min-w-0 flex-1 px-1 py-0.5 text-xs"
             placeholder="改写文字"

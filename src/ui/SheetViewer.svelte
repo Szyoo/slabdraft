@@ -1,15 +1,27 @@
 <script lang="ts">
-import type { SnapPoint } from '../sheet';
+import type { SheetSnap } from '../sheet';
+
+/** 点选结果：对象上的点，或线上的一个位置（t 为 0–1） */
+export interface SnapPick {
+  face: SheetSnap['face'];
+  key: string;
+  kind: 'point' | 'line';
+  t?: number;
+  /** 选中位置（图纸坐标） */
+  at: { x: number; y: number };
+  /** 选中的线（图纸坐标），用于高亮 */
+  line?: { a: { x: number; y: number }; b: { x: number; y: number } };
+}
 
 interface Props {
   svg: string;
   paper: { width: number; height: number };
-  snaps: SnapPoint[];
+  snaps: SheetSnap[];
   /** 放大倍数，1 表示图纸宽度适应窗口 */
   zoom?: number;
-  /** 量尺寸模式：在图上依次点两个吸附点添加尺寸 */
+  /** 加尺寸模式：在图上依次选两个点或线 */
   measuring?: boolean;
-  onmeasure?: (a: SnapPoint, b: SnapPoint) => void;
+  onmeasure?: (a: SnapPick, b: SnapPick) => void;
 }
 let {
   svg,
@@ -21,8 +33,8 @@ let {
 }: Props = $props();
 
 let sheetEl: HTMLDivElement;
-let hover = $state<SnapPoint | null>(null);
-let first = $state<SnapPoint | null>(null);
+let hover = $state<SnapPick | null>(null);
+let first = $state<SnapPick | null>(null);
 
 /** 屏幕坐标 → 图纸坐标（毫米） */
 function toPaper(cx: number, cy: number) {
@@ -31,18 +43,39 @@ function toPaper(cx: number, cy: number) {
   return { x: (cx - r.left) * s, y: (cy - r.top) * s, s };
 }
 
-/** 光标附近（屏幕 14px 内）最近的吸附点；已选第一点时只找同一视图的点 */
-function nearest(cx: number, cy: number): SnapPoint | null {
+/**
+ * 光标附近的吸附目标：点优先（屏幕 12px 内），其次水平 / 竖直线（8px 内）。
+ * 已选第一项时只找同一视图的
+ */
+function nearest(cx: number, cy: number): SnapPick | null {
   const p = toPaper(cx, cy);
-  const lim = 14 * p.s;
-  let best: SnapPoint | null = null;
-  let bd = lim;
+  let best: SnapPick | null = null;
+  let bd = 12 * p.s;
   for (const q of snaps) {
     if (first && q.face !== first.face) continue;
-    const d = Math.hypot(q.paper.x - p.x, q.paper.y - p.y);
+    if (q.geom.kind !== 'point') continue;
+    const d = Math.hypot(q.geom.p.x - p.x, q.geom.p.y - p.y);
     if (d < bd) {
       bd = d;
-      best = q;
+      best = { face: q.face, key: q.key, kind: 'point', at: q.geom.p };
+    }
+  }
+  if (best) return best;
+  bd = 8 * p.s;
+  for (const q of snaps) {
+    if (first && q.face !== first.face) continue;
+    if (q.geom.kind !== 'line') continue;
+    const { a, b } = q.geom;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    if (len2 === 0) continue;
+    const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    const at = { x: a.x + dx * t, y: a.y + dy * t };
+    const d = Math.hypot(at.x - p.x, at.y - p.y);
+    if (d < bd) {
+      bd = d;
+      best = { face: q.face, key: q.key, kind: 'line', t, at, line: { a, b } };
     }
   }
   return best;
@@ -55,7 +88,7 @@ function pick(cx: number, cy: number) {
     first = q;
     return;
   }
-  if (q.board.x === first.board.x && q.board.y === first.board.y) return;
+  if (q.key === first.key) return;
   onmeasure?.(first, q);
   first = null;
 }
@@ -199,22 +232,35 @@ function onPointerUp(e: PointerEvent) {
         >
           {#each [first, hover] as q, i (i)}
             {#if q}
-              <circle
-                cx={q.paper.x}
-                cy={q.paper.y}
-                r={1.2 / zoom}
-                fill="none"
-                stroke={i === 0 ? '#0284c7' : '#f97316'}
-                stroke-width={0.35 / zoom}
-              />
+              {@const color = i === 0 ? '#0284c7' : '#f97316'}
+              {#if q.line}
+                <line
+                  x1={q.line.a.x}
+                  y1={q.line.a.y}
+                  x2={q.line.b.x}
+                  y2={q.line.b.y}
+                  stroke={color}
+                  stroke-width={0.6 / zoom}
+                  stroke-opacity="0.8"
+                />
+              {:else}
+                <circle
+                  cx={q.at.x}
+                  cy={q.at.y}
+                  r={1.2 / zoom}
+                  fill="none"
+                  stroke={color}
+                  stroke-width={0.35 / zoom}
+                />
+              {/if}
             {/if}
           {/each}
           {#if first && hover}
             <line
-              x1={first.paper.x}
-              y1={first.paper.y}
-              x2={hover.paper.x}
-              y2={hover.paper.y}
+              x1={first.at.x}
+              y1={first.at.y}
+              x2={hover.at.x}
+              y2={hover.at.y}
               stroke="#0284c7"
               stroke-width={0.25 / zoom}
               stroke-dasharray="{1 / zoom} {0.6 / zoom}"
@@ -229,14 +275,14 @@ function onPointerUp(e: PointerEvent) {
   >
     {#if measuring}
       <span class="px-1 text-xs text-sky-700">
-        {first ? '点第二点（Esc 重选）' : '点第一点（Esc 退出）'}
+        {first ? '选第二个点或线（Esc 重选）' : '选第一个点或线（Esc 退出）'}
       </span>
     {/if}
     <button
       class="btn px-2 py-0.5 {measuring ? 'border-sky-500 bg-sky-50 text-sky-700' : ''}"
       onclick={() => (measuring = !measuring)}
       aria-pressed={measuring}
-      title="在图上点两个点添加尺寸，会吸附到角点、开口边和孔心">＋尺寸</button
+      title="在图上选两个点或线添加尺寸：点吸附角点、开口边和孔心，线可选水平或竖直的边">＋尺寸</button
     >
     <button class="btn px-2 py-0.5" onclick={() => zoomAt(zoom / 1.25)} title="缩小">－</button>
     <button

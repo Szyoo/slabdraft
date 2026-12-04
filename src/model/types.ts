@@ -60,10 +60,21 @@ export interface FeatureBase<K extends string, P> {
 }
 
 /** 手动标注 */
-/** 用户在图上点两点添加的尺寸；坐标为板面坐标，view 为添加时所在的视图 */
+/** 自定义尺寸端点引用的对象上的点或线；线上取 t（0–1）处 */
+export interface DimRef {
+  key: string;
+  t?: number;
+}
+
+/**
+ * 用户在图上选两个点或线添加的尺寸。a、b 引用对象上的点或线，对象移动后尺寸跟着走；
+ * from、to 为添加时的位置（板面坐标），引用的对象删除后留在原位
+ */
 export interface ManualDimension {
   id: string;
   view: 'top' | 'bottom' | 'section';
+  a?: DimRef;
+  b?: DimRef;
   from: { x: Mm; y: Mm };
   to: { x: Mm; y: Mm };
   offset: Mm;

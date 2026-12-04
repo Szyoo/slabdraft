@@ -50,10 +50,18 @@ import {
 } from '../geometry/path';
 import { profileInset } from '../geometry/profile';
 import type { Board } from '../model/document';
-import type { ManualDimension, Side } from '../model/types';
+import type { Side } from '../model/types';
 import { SvgBuilder, textWidth } from '../sheet/svg';
+import {
+  drawnIn,
+  edgeOpening,
+  type PlanFace,
+  resolveManual,
+  type SnapTarget,
+  snapTargets,
+} from './snaps';
 
-export type PlanFace = 'top' | 'bottom';
+export type { PlanFace } from './snaps';
 
 const SIDES: Side[] = ['front', 'right', 'back', 'left'];
 
@@ -84,23 +92,10 @@ export interface PlanView {
   features: DrawnFeature[];
   dims: PlacedDim[];
   callouts: Callout[];
-  /** 自定义尺寸可吸附的点（视图坐标） */
-  snaps: Point[];
+  /** 自定义尺寸可吸附的点和线（视图坐标） */
+  snaps: SnapTarget[];
   /** 视图四周需要预留的图纸空间（毫米） */
   margin: Record<DimSide, number>;
-}
-
-/** 自定义尺寸的方向：未指定时取两点相差较大的方向 */
-export function manualAxis(md: ManualDimension): 'x' | 'y' {
-  if (md.axis) return md.axis;
-  return Math.abs(md.to.x - md.from.x) >= Math.abs(md.to.y - md.from.y) ? 'x' : 'y';
-}
-
-/** 桌沿开口在板边处的宽度 */
-function edgeOpening(f: Feature): number {
-  if (f.kind === 'slot' || f.kind === 'rectCut') return f.params.width;
-  if (f.kind === 'trapezoid') return f.params.width1;
-  return 0;
 }
 
 /** 正面视图沿用板面坐标；反面视图从下往上看，左右镜像 */
@@ -111,11 +106,6 @@ function viewAffine(face: PlanFace, width: number): Affine {
 /** 特征是否在该视图中可见 */
 export function visibleIn(f: Feature, face: PlanFace): boolean {
   return f.face === 'through' || f.face === face;
-}
-
-/** 特征是否画在该视图：升降桌架、加强筋装在板底，只画在反面视图 */
-function drawnIn(f: Feature, face: PlanFace): boolean {
-  return (f.kind !== 'liftFrame' && f.kind !== 'batten') || face === 'bottom';
 }
 
 /** 特征的尺寸是否标在该视图：贯穿特征只标在正面，桌腿标在反面 */
@@ -392,65 +382,39 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     }
   }
 
-  // 用户添加的尺寸
+  // 用户添加的尺寸：按引用找回对象上的点或线
+  const targets = snapTargets(doc, face);
+  const targetGeom = new Map(targets.map((t) => [t.key, t.geom]));
   for (const md of doc.dimensions ?? []) {
     if (md.view !== face) continue;
-    const p1 = toView(md.from);
-    const p2 = toView(md.to);
-    const axis = manualAxis(md);
+    const r = resolveManual(md, targetGeom);
+    const p1 = toView(r.p1);
+    const p2 = toView(r.p2);
     const side: DimSide =
-      axis === 'x'
+      r.axis === 'x'
         ? (p1.y + p2.y) / 2 >= D / 2
           ? 'above'
           : 'below'
         : (p1.x + p2.x) / 2 <= W / 2
           ? 'left'
           : 'right';
-    dims.push({ axis, p1, p2, side, text: md.text || undefined, chain: `manual-${md.id}` });
+    dims.push({
+      axis: r.axis,
+      p1,
+      p2,
+      side,
+      text: md.text || undefined,
+      chain: `manual-${md.id}`,
+    });
   }
-
-  // 自定义尺寸可吸附的点：外形与特征轮廓的端点、孔心
-  const snaps: Point[] = [];
-  const addPts = (p: Path) => {
-    for (const s of p) if (s.k !== 'Z') snaps.push(s.p);
-  };
-  addPts(transformPath(outlinePath(doc), m));
-  for (const df of features) {
-    const edge = edgeOf(df.feature);
-    const half = edgeOpening(df.feature) / 2;
-    for (const inst of df.instances) {
-      addPts(inst.shape);
-      if (df.feature.kind === 'hole') snaps.push(inst.origin);
-      // 桌沿开口在板边上的两个角点（轮廓本身伸出板边一点，端点不在板上）
-      if (edge) {
-        const o = inst.origin;
-        const along = edge === 'front' || edge === 'back';
-        for (const s of [-1, 1]) {
-          snaps.push(along ? { x: o.x + s * half, y: o.y } : { x: o.x, y: o.y + s * half });
-        }
-      }
-      for (const e of inst.extras) {
-        if (e.kind !== 'hole') continue;
-        const ps = e.path.flatMap((s) => (s.k === 'Z' ? [] : [s.p]));
-        const xs = ps.map((p) => p.x);
-        const ys = ps.map((p) => p.y);
-        snaps.push({
-          x: (Math.min(...xs) + Math.max(...xs)) / 2,
-          y: (Math.min(...ys) + Math.max(...ys)) / 2,
-        });
-      }
-    }
-  }
-
-  // 只保留板范围内的点并去重
-  const seenSnap = new Set<string>();
-  const snapsIn = snaps.filter((p) => {
-    if (p.x < -0.01 || p.x > W + 0.01 || p.y < -0.01 || p.y > D + 0.01) return false;
-    const key = `${formatMm(p.x)},${formatMm(p.y)}`;
-    if (seenSnap.has(key)) return false;
-    seenSnap.add(key);
-    return true;
-  });
+  // 吸附目标换到视图坐标
+  const snapsView: SnapTarget[] = targets.map((t) => ({
+    key: t.key,
+    geom:
+      t.geom.kind === 'point'
+        ? { kind: 'point', p: toView(t.geom.p) }
+        : { kind: 'line', a: toView(t.geom.a), b: toView(t.geom.b) },
+  }));
 
   const placed = placeDims(dims);
   const band = (side: DimSide) => {
@@ -467,7 +431,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     insetLines: insetLines(doc, face).map((p) => transformPath(p, m)),
     features,
     dims: placed,
-    snaps: snapsIn,
+    snaps: snapsView,
     callouts,
     margin: {
       above: Math.max(band('above'), calloutPad),

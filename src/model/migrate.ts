@@ -110,7 +110,7 @@ function dovetailToBatten(f: Record<string, unknown>, size: { width: number; dep
     face: 'bottom',
     edge: undefined,
     placement: { ...placement, [direction]: along, rotation: 0 },
-    params: { direction, length: Math.max(1, s1 - s0), width: p.baseWidth ?? 40 },
+    params: { direction, length: Math.max(1, s1 - s0), width: p.baseWidth ?? 40, symmetric: false },
   };
 }
 
@@ -123,6 +123,9 @@ function normalizeBoard(d: Record<string, unknown>): Board {
   const features = (d.features as Array<Record<string, unknown>>).map((f) => {
     if (f?.kind === 'liftFrame') return { ...f, params: upgradeLiftFrame(f.params, size) };
     if (f?.kind === 'dovetail') return dovetailToBatten(f, size);
+    if (f?.kind === 'batten') {
+      return { ...f, params: { symmetric: false, ...(f.params as object) } };
+    }
     return f;
   });
   return {

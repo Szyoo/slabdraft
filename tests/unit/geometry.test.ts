@@ -143,7 +143,7 @@ describe('特征', () => {
     if (f.kind !== 'batten') throw new Error();
     f.placement.x = { from: 'left', offset: 300 };
     f.placement.y = { from: 'front', offset: 350 };
-    f.params = { direction: 'y', length: 600, width: 40 };
+    f.params = { direction: 'y', length: 600, width: 40, symmetric: false };
     const [inst] = featureInstances(f, size);
     expect(inst?.origin).toEqual({ x: 300, y: 350 });
     const ps = points(inst?.shape ?? []);
@@ -152,6 +152,19 @@ describe('特征', () => {
     expect([Math.min(...xs), Math.max(...xs)]).toEqual([280, 320]);
     expect([Math.min(...ys), Math.max(...ys)]).toEqual([50, 650]);
     expect(featureCallout(f)).toBe('加强筋 600×40');
+  });
+
+  it('加强筋左右对称时按板宽中线镜像出另一条，改一条两条同步', () => {
+    const f = createFeature('batten', size);
+    if (f.kind !== 'batten') throw new Error();
+    expect(f.params.symmetric).toBe(true);
+    f.placement.x = { from: 'left', offset: 300 };
+    expect(featureInstances(f, size).map((i) => i.origin.x)).toEqual([300, 1100]);
+    f.placement.x.offset = 250;
+    f.params.length = 500;
+    const insts = featureInstances(f, size);
+    expect(insts.map((i) => i.origin.x)).toEqual([250, 1150]);
+    expect(featureCallout(f)).toBe('2×加强筋 500×40');
   });
 
   it('升降桌架整体居中对称，按外沿距与孔线定位（Pro/Max 默认）', () => {

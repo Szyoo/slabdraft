@@ -4,6 +4,7 @@ import { profileInset, profilePath, profileText } from '../geometry/profile';
 import type { Board } from '../model/document';
 import type { EdgeProfile, Side, TitleBlock } from '../model/types';
 import { buildPlan, drawPlan, type PlanFace, type PlanView } from '../views/plan';
+import type { SnapGeom } from '../views/snaps';
 import { esc, SHEET_STYLE, SvgBuilder, textWidth } from './svg';
 
 export const PAPER: Record<TitleBlock['paper'], { width: number; height: number }> = {
@@ -21,16 +22,32 @@ const TITLE_H = 28;
 const BAND_H = 34;
 const VIEW_GAP = 6;
 
-/** 自定义尺寸的吸附点：图纸坐标与对应的板面坐标 */
-export interface SnapPoint {
+/** 自定义尺寸的吸附目标：图纸坐标下的点或线，key 引用对象上的点或线 */
+export interface SheetSnap {
   face: PlanFace;
-  paper: { x: number; y: number };
-  board: { x: number; y: number };
+  key: string;
+  geom: SnapGeom;
+}
+
+/** 视图在图纸上的位置，用于把图纸坐标换回板面坐标 */
+export interface SheetView {
+  face: PlanFace;
+  ox: number;
+  oy: number;
+  k: number;
+  width: number;
+}
+
+/** 图纸坐标 → 板面坐标（反面视图左右镜像） */
+export function paperToBoard(v: SheetView, p: { x: number; y: number }) {
+  const x = (p.x - v.ox) / v.k;
+  return { x: v.face === 'bottom' ? v.width - x : x, y: (v.oy - p.y) / v.k };
 }
 
 export interface SheetResult {
   svg: string;
-  snaps: SnapPoint[];
+  snaps: SheetSnap[];
+  views: SheetView[];
   /** 平面视图比例 1:scale */
   scale: number;
   paper: { width: number; height: number };
@@ -190,7 +207,8 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
   const boxes = views.map((v) => viewBox(v, k));
 
   const svg = new SvgBuilder();
-  const snaps: SnapPoint[] = [];
+  const snaps: SheetSnap[] = [];
+  const sheetViews: SheetView[] = [];
   svg.rect(inner.x, inner.y, inner.w, inner.h, 'fr');
 
   const totalW =
@@ -219,12 +237,16 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
     svg.group(vs, `class="v" style="--u:${fmt(u)}"`);
     const ox = bx + v.margin.left;
     const oy = by + v.margin.above + v.depth * k;
-    for (const p of v.snaps) {
+    sheetViews.push({ face: v.face, ox, oy, k, width: v.width });
+    const P = (p: { x: number; y: number }) => ({ x: ox + p.x * k, y: oy - p.y * k });
+    for (const t of v.snaps) {
       snaps.push({
         face: v.face,
-        paper: { x: ox + p.x * k, y: oy - p.y * k },
-        // 反面视图左右镜像，换回板面坐标
-        board: { x: v.face === 'bottom' ? v.width - p.x : p.x, y: p.y },
+        key: t.key,
+        geom:
+          t.geom.kind === 'point'
+            ? { kind: 'point', p: P(t.geom.p) }
+            : { kind: 'line', a: P(t.geom.a), b: P(t.geom.b) },
       });
     }
     if (arrangement === 'row') cx += b.w + VIEW_GAP;
@@ -247,5 +269,5 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
     `<style>${SHEET_STYLE}</style>${defs}` +
     `<rect x="0" y="0" width="${paper.width}" height="${paper.height}" fill="#fff"/>` +
     `${svg.toString()}</svg>`;
-  return { svg: out, snaps, scale, paper };
+  return { svg: out, snaps, views: sheetViews, scale, paper };
 }

@@ -232,6 +232,10 @@ function setEdge(f: Feature, v: string) {
           <Num label="长" bind:value={f.params.length} min={1} />
           <Num label="宽" bind:value={f.params.width} min={1} />
         </div>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" bind:checked={f.params.symmetric} />
+          左右对称各一条（改一条两条同步）
+        </label>
       {:else if f.kind === 'liftFrame'}
         {@const issues = liftFrameIssues(f.params, outlineSize(doc), doc.thickness, f.depth ?? 0)}
         <div class="flex flex-wrap items-center gap-1.5">

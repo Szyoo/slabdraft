@@ -3,8 +3,9 @@ import { placeDims } from '../../src/dimension';
 import { parseProject } from '../../src/export';
 import { createFeature } from '../../src/features';
 import { createBoard, createProject } from '../../src/model/document';
-import { profileGroups, renderSheet } from '../../src/sheet';
+import { paperToBoard, profileGroups, renderSheet } from '../../src/sheet';
 import { buildPlan } from '../../src/views/plan';
+import { manualValue, resolveManual, snapTargets, targetMap } from '../../src/views/snaps';
 
 const size = { width: 1400, depth: 700 };
 
@@ -199,7 +200,7 @@ describe('项目文件', () => {
 });
 
 describe('自定义尺寸', () => {
-  it('按视图加入尺寸，反面镜像，并提供吸附点', () => {
+  it('按视图加入尺寸，反面镜像', () => {
     const doc = createBoard();
     doc.dimensions = [
       { id: 'm1', view: 'top', from: { x: 0, y: 700 }, to: { x: 300, y: 650 }, offset: 0 },
@@ -213,17 +214,61 @@ describe('自定义尺寸', () => {
       },
     ];
     const top = buildPlan(doc, 'top');
-    const m1 = top.dims.find((d) => d.chain === 'manual-m1');
-    expect(m1).toMatchObject({ axis: 'x', side: 'above' });
+    expect(top.dims.find((d) => d.chain === 'manual-m1')).toMatchObject({
+      axis: 'x',
+      side: 'above',
+    });
     expect(top.dims.some((d) => d.chain === 'manual-m2')).toBe(false);
-    const bottom = buildPlan(doc, 'bottom');
-    const m2 = bottom.dims.find((d) => d.chain === 'manual-m2');
+    const m2 = buildPlan(doc, 'bottom').dims.find((d) => d.chain === 'manual-m2');
     // 反面视图左右镜像：板面 x=100 在视图 x=1300，靠右
     expect(m2).toMatchObject({ axis: 'y', side: 'right', text: 'A' });
     expect(m2?.p1.x).toBe(1300);
-    const sheet = renderSheet(doc);
-    expect(sheet.snaps.some((s) => s.face === 'bottom' && s.board.x === 0 && s.board.y === 0)).toBe(
-      true,
+  });
+
+  it('引用对象上的点或线，对象移动后尺寸跟着变；对象删除后留在原位', () => {
+    const doc = createBoard();
+    const hole = createFeature('hole', size);
+    hole.id = 'h';
+    hole.placement.x = { from: 'left', offset: 300 };
+    doc.features = [hole];
+    const keys = snapTargets(doc, 'top').map((t) => t.key);
+    // 板左边是竖线，孔心是点
+    const leftEdge = snapTargets(doc, 'top').find(
+      (t) =>
+        t.key.startsWith('o:l') && t.geom.kind === 'line' && t.geom.a.x === 0 && t.geom.b.x === 0,
     );
+    expect(leftEdge).toBeDefined();
+    expect(keys).toContain('f:h:0:c');
+    const md = {
+      id: 'm',
+      view: 'top' as const,
+      a: { key: leftEdge?.key ?? '', t: 0.5 },
+      b: { key: 'f:h:0:c' },
+      from: { x: 0, y: 350 },
+      to: { x: 300, y: 640 },
+      offset: 0,
+    };
+    let r = resolveManual(md, targetMap(doc, 'top'));
+    expect(r).toMatchObject({ axis: 'x', axisLocked: true, detached: false });
+    expect(manualValue(r)).toBe(300);
+    hole.placement.x.offset = 450;
+    r = resolveManual(md, targetMap(doc, 'top'));
+    expect(manualValue(r)).toBe(450);
+    doc.features = [];
+    r = resolveManual(md, targetMap(doc, 'top'));
+    expect(r.detached).toBe(true);
+    expect(manualValue(r)).toBe(300);
+  });
+
+  it('图纸给出吸附目标与视图位置，可换回板面坐标', () => {
+    const doc = createBoard();
+    const sheet = renderSheet(doc);
+    const v = sheet.views.find((x) => x.face === 'bottom');
+    const corner = sheet.snaps.find((s) => s.face === 'bottom' && s.key === 'o:p0');
+    expect(v && corner?.geom.kind === 'point').toBe(true);
+    if (!v || corner?.geom.kind !== 'point') return;
+    const b = paperToBoard(v, corner.geom.p);
+    expect(Math.round(b.x)).toBe(0);
+    expect(Math.round(b.y)).toBe(0);
   });
 });

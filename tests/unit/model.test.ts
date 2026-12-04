@@ -51,7 +51,7 @@ describe('旧文件升级', () => {
     const [f] = migrateProject(data).boards[0]?.features ?? [];
     expect(f?.kind).toBe('batten');
     if (f?.kind !== 'batten') throw new Error();
-    expect(f.params).toEqual({ direction: 'y', length: 700, width: 40 });
+    expect(f.params).toEqual({ direction: 'y', length: 700, width: 40, symmetric: false });
     expect(f.placement.x).toEqual({ from: 'left', offset: 300 });
     expect(f.placement.y).toEqual({ from: 'front', offset: 380 });
   });
