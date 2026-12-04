@@ -86,6 +86,11 @@ export interface ManualDimension {
   offset: Mm;
   /** 水平（x）或竖直（y）；未设时取两点相差较大的方向 */
   axis?: 'x' | 'y';
+  /**
+   * 贴着被量的点画在哪一侧：a 为上方 / 左侧，b 为下方 / 右侧（按图上方向）；
+   * 不设则排到板外
+   */
+  near?: 'a' | 'b';
   text?: string;
 }
 

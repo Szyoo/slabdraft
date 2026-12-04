@@ -60,6 +60,20 @@ function remove(id: string) {
             <option value="x">水平</option>
             <option value="y">竖直</option>
           </select>
+          <select
+            class="input w-20 shrink-0 px-1 py-0.5 text-xs"
+            aria-label="尺寸位置"
+            title="板外：排到桌板外；贴着：画在被量的点旁边"
+            value={md.near ?? 'out'}
+            onchange={(e) => {
+              const v = e.currentTarget.value;
+              doc.dimensions[i] = { ...md, near: v === 'a' || v === 'b' ? v : undefined };
+            }}
+          >
+            <option value="out">板外</option>
+            <option value="a">贴着{r.axis === 'x' ? '上方' : '左侧'}</option>
+            <option value="b">贴着{r.axis === 'x' ? '下方' : '右侧'}</option>
+          </select>
           <span
             class="w-14 shrink-0 text-right tabular-nums {r.detached ? 'text-amber-600' : ''}"
             title={r.detached ? '引用的对象已删除，尺寸留在原位' : ''}

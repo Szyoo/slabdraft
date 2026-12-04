@@ -103,6 +103,7 @@ export function chainManual(items: ManualItem[]): ManualItem[][] {
     const g = groups.find(
       (g) =>
         g[0]?.axis === m.axis &&
+        g[0]?.md.near === m.md.near &&
         g.some((o) => {
           const [l, h] = span(o);
           return Math.abs(h - lo) < EPS || Math.abs(l - hi) < EPS;
@@ -525,16 +526,33 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     const first = g[0];
     if (!first) continue;
     const mid = (k: 'x' | 'y') => g.reduce((s, m) => s + m.p1[k] + m.p2[k], 0) / (2 * g.length);
-    const side: DimSide =
-      first.axis === 'x'
+    const nearSide = first.md.near;
+    const side: DimSide = nearSide
+      ? first.axis === 'x'
+        ? nearSide === 'a'
+          ? 'above'
+          : 'below'
+        : nearSide === 'a'
+          ? 'left'
+          : 'right'
+      : first.axis === 'x'
         ? mid('y') >= D / 2
           ? 'above'
           : 'below'
         : mid('x') <= W / 2
           ? 'left'
           : 'right';
+    // 贴着画的一串对齐到最靠外的点
+    const perp = first.axis === 'x' ? 'y' : 'x';
+    const vals = g.flatMap((m) => [m.p1[perp], m.p2[perp]]);
+    const nearRef = nearSide
+      ? side === 'above' || side === 'right'
+        ? Math.max(...vals)
+        : Math.min(...vals)
+      : undefined;
     for (const m of g) {
       dims.push({
+        nearRef,
         axis: m.axis,
         p1: m.p1,
         p2: m.p2,
@@ -542,8 +560,10 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         text: m.md.text || undefined,
         chain: `manual-${first.md.id}`,
         manualId: m.md.id,
+        near: !!nearSide,
       });
     }
+    if (nearSide) continue;
     const ends = g.flatMap((m) => [m.p1[first.axis], m.p2[first.axis]]);
     chains.push({ axis: first.axis, side, ends });
   }

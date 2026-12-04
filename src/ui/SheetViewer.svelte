@@ -24,6 +24,8 @@ interface Props {
   onmeasure?: (a: SnapPick, b: SnapPick) => void;
   /** 在图上选中自定义尺寸后删除 */
   ondeletedim?: (id: string) => void;
+  /** 选中的自定义尺寸换位置：板外 → 贴着一侧 → 贴着另一侧 */
+  onmovedim?: (id: string) => void;
 }
 let {
   svg,
@@ -33,6 +35,7 @@ let {
   measuring = $bindable(false),
   onmeasure,
   ondeletedim,
+  onmovedim,
 }: Props = $props();
 
 /** 图上点选中的自定义尺寸 */
@@ -316,6 +319,13 @@ function onPointerUp(e: PointerEvent) {
   <div
     class="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 p-1 text-sm shadow"
   >
+    {#if selectedDim && !measuring && !selectedDim.startsWith('auto:')}
+      <button
+        class="btn px-2 py-0.5"
+        onclick={() => selectedDim && onmovedim?.(selectedDim)}
+        title="在板外、贴着对象一侧、另一侧之间切换">换位置</button
+      >
+    {/if}
     {#if selectedDim && !measuring}
       <button
         class="btn px-2 py-0.5 text-red-600"

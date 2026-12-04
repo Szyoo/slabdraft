@@ -440,3 +440,45 @@ describe('接在尺寸界线上', () => {
     expect(renderSheet(doc).snaps.map((s) => s.key)).toContain('md:m1:b');
   });
 });
+
+describe('贴着对象的尺寸', () => {
+  it('尺寸线画在被量点旁边，不占板外的层，一串对齐', () => {
+    const doc = createBoard();
+    doc.dimensions = [
+      {
+        id: 'a',
+        view: 'top',
+        from: { x: 100, y: 600 },
+        to: { x: 200, y: 600 },
+        offset: 0,
+        axis: 'x',
+      },
+      {
+        id: 'b',
+        view: 'top',
+        from: { x: 200, y: 650 },
+        to: { x: 300, y: 650 },
+        offset: 0,
+        axis: 'x',
+      },
+    ];
+    const out = buildPlan(doc, 'top');
+    const above = out.margin.above;
+    for (const d of doc.dimensions) d.near = 'b';
+    const plan = buildPlan(doc, 'top');
+    const near = plan.dims.filter((d) => d.manualId);
+    expect(near.every((d) => d.near && d.side === 'below' && d.nearRef === 600)).toBe(true);
+    // 板外不再为它们留层
+    expect(plan.margin.above).toBeLessThan(above);
+    // 尺寸线在两点下方，不在板外
+    const svg = renderSheet(doc).svg;
+    const ys = ['a', 'b'].map(
+      (id) =>
+        svg
+          .match(new RegExp(`data-dim="${id}">(.*?)</g>`))?.[1]
+          ?.match(/<line class="t" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1],
+    );
+    expect(ys[0]).toBeDefined();
+    expect(ys[0]).toBe(ys[1]);
+  });
+});

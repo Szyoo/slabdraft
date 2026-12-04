@@ -20,6 +20,10 @@ export interface LinearDim {
   manualId?: string;
   /** 自带尺寸的标识，图上删除后记入 hiddenDims */
   key?: string;
+  /** 贴着被量的点画，不排到板外：尺寸线在两点 side 一侧 NEAR_GAP 处 */
+  near?: boolean;
+  /** 贴着画时一串尺寸共用的基准（视图坐标，横向尺寸为 y、竖向为 x），不设取本道两点 */
+  nearRef?: number;
 }
 
 export interface PlacedDim extends LinearDim {
@@ -29,6 +33,8 @@ export interface PlacedDim extends LinearDim {
 /** 首道尺寸线距外形的距离、相邻尺寸线间距（图纸毫米） */
 export const DIM_GAP = 8;
 export const DIM_STEP = 7;
+/** 贴着对象画的尺寸，尺寸线离被量点的距离（图纸毫米） */
+export const NEAR_GAP = 5;
 
 export function dimValue(d: LinearDim): number {
   return d.axis === 'x' ? Math.abs(d.p2.x - d.p1.x) : Math.abs(d.p2.y - d.p1.y);
@@ -46,9 +52,15 @@ export function placeDims(dims: LinearDim[]): PlacedDim[] {
   const seen = new Set<string>();
   const groups = new Map<string, { side: DimSide; chain: boolean; dims: LinearDim[] }>();
   let n = 0;
+  const out: PlacedDim[] = [];
   for (const d of dims) {
     const v = dimValue(d);
     if (v < 0.05) continue;
+    // 贴着对象的不占板外的层
+    if (d.near) {
+      out.push({ ...d, tier: 0 });
+      continue;
+    }
     const a = d.axis === 'x' ? Math.min(d.p1.x, d.p2.x) : Math.min(d.p1.y, d.p2.y);
     const key = `${d.side}|${formatMm(a)}|${formatMm(v)}|${d.text ?? ''}|${d.chain ?? ''}`;
     if (seen.has(key)) continue;
@@ -68,7 +80,6 @@ export function placeDims(dims: LinearDim[]): PlacedDim[] {
     list.push(g);
     bySide.set(g.side, list);
   }
-  const out: PlacedDim[] = [];
   for (const list of bySide.values()) {
     list.sort((a, b) => span(a) - span(b) || Number(b.chain) - Number(a.chain));
     list.forEach((g, tier) => {
@@ -87,7 +98,7 @@ export interface Box {
 
 export function tierCount(dims: PlacedDim[], side: DimSide): number {
   let n = 0;
-  for (const d of dims) if (d.side === side) n = Math.max(n, d.tier + 1);
+  for (const d of dims) if (d.side === side && !d.near) n = Math.max(n, d.tier + 1);
   return n;
 }
 
@@ -202,8 +213,16 @@ function dimGeometry(f: ViewFrame, d: PlacedDim): DimGeometry {
   const off = (DIM_GAP + d.tier * DIM_STEP) * u;
   const GAP = GAP0 * u;
   const EXT = EXT0 * u;
+  const near = NEAR_GAP * u;
   if (d.axis === 'x') {
-    const y = d.side === 'above' ? f.oy - f.depth * f.k - off : f.oy + off;
+    const ref = d.nearRef !== undefined ? toPaper(f, { x: 0, y: d.nearRef }).y : undefined;
+    const y = d.near
+      ? d.side === 'above'
+        ? (ref ?? Math.min(a.y, b.y)) - near
+        : (ref ?? Math.max(a.y, b.y)) + near
+      : d.side === 'above'
+        ? f.oy - f.depth * f.k - off
+        : f.oy + off;
     const dir = d.side === 'above' ? -1 : 1;
     const [l, r] = a.x <= b.x ? [a.x, b.x] : [b.x, a.x];
     const segs: Segment[] = [a, b].map((p) => [
@@ -216,7 +235,14 @@ function dimGeometry(f: ViewFrame, d: PlacedDim): DimGeometry {
     ]);
     return { at: y, lo: l, hi: r, segs };
   }
-  const x = d.side === 'left' ? f.ox - off : f.ox + f.width * f.k + off;
+  const refX = d.nearRef !== undefined ? toPaper(f, { x: d.nearRef, y: 0 }).x : undefined;
+  const x = d.near
+    ? d.side === 'left'
+      ? (refX ?? Math.min(a.x, b.x)) - near
+      : (refX ?? Math.max(a.x, b.x)) + near
+    : d.side === 'left'
+      ? f.ox - off
+      : f.ox + f.width * f.k + off;
   const dir = d.side === 'left' ? -1 : 1;
   const [t, bt] = a.y <= b.y ? [a.y, b.y] : [b.y, a.y];
   const segs: Segment[] = [a, b].map((p) => [

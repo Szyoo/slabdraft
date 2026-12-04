@@ -188,6 +188,12 @@ const extRef = (key: string) => key.startsWith('ad:') || key.startsWith('md:');
         snaps={sheet.snaps}
         bind:zoom
         bind:measuring
+        onmovedim={(id) => {
+          const order = [undefined, 'a', 'b'] as const;
+          editor.board.dimensions = editor.board.dimensions.map((d) =>
+            d.id === id ? { ...d, near: order[(order.indexOf(d.near) + 1) % 3] } : d,
+          );
+        }}
         ondeletedim={(id) => {
           if (id.startsWith('auto:')) {
             editor.board.hiddenDims = [...(editor.board.hiddenDims ?? []), id.slice(5)];
