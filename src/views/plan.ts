@@ -263,7 +263,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         if (top !== undefined) {
           callouts.push({
             anchor: { x: vx(far.b.holeX), y: top },
-            text: `${hs.length * 2}×Ø${p.holeDiameter} 深${f.depth ?? 0} 螺丝孔`,
+            text: `${hs.length * 2}×螺丝孔`,
             dir: -1,
           });
         }
@@ -287,7 +287,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
           }
           callouts.push({
             anchor: { x: gx, y: gy1 },
-            text: `${g.ys.length * 2}×Ø${p.beamHoleDiameter} 深${f.depth ?? 0} 横梁孔`,
+            text: `${g.ys.length * 2}×横梁孔`,
             dir: 1,
           });
         }

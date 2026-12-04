@@ -91,7 +91,7 @@ describe('图纸', () => {
     expect(sheet.svg).toContain('加强筋 560×40');
     expect(sheet.svg).toContain('升降桌架 支架575×70');
     expect(sheet.svg).toContain('1250（可调 975–1645）');
-    expect(sheet.svg).toContain('12×Ø5 深15 螺丝孔');
+    expect(sheet.svg).toContain('12×螺丝孔');
     expect(sheet.svg).toContain('412.5');
     expect(sheet.scale).toBeGreaterThanOrEqual(10);
     expect(sheet.scale).toBeLessThanOrEqual(20);

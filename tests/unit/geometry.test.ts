@@ -201,7 +201,7 @@ describe('特征', () => {
     expect(kinds.filter((k) => k === 'hole')).toHaveLength(16);
     // 2 支架 + 2 立柱 + 伸缩横梁（两段外管 + 内管）
     expect(kinds.filter((k) => k === 'phantom')).toHaveLength(7);
-    expect(liftFrameIssues(f.params, size, 25, 15)).toEqual([]);
+    expect(liftFrameIssues(f.params, size)).toEqual([]);
   });
 
   it('对称孔距 0 表示中点单孔', () => {
@@ -212,13 +212,10 @@ describe('特征', () => {
     const f = createFeature('liftFrame', size);
     if (f.kind !== 'liftFrame') throw new Error();
     f.params.spanMax = 1100;
-    const issues = liftFrameIssues(f.params, size, 25, 25);
+    const issues = liftFrameIssues(f.params, size);
     expect(issues).toContain('支架外沿距 1250 超出横梁可调范围 975–1100');
-    expect(issues.some((m) => m.includes('打穿'))).toBe(true);
     f.params.beamHoleOffset = 700;
-    expect(liftFrameIssues(f.params, size, 25, 15)).toContain(
-      '横梁左右两组螺丝孔重叠，横梁缩不到这么短',
-    );
+    expect(liftFrameIssues(f.params, size)).toContain('横梁左右两组螺丝孔重叠，横梁缩不到这么短');
   });
 });
 

@@ -184,9 +184,9 @@ function setEdge(f: Feature, v: string) {
         </label>
       {/if}
 
-      {#if f.face !== 'through' && f.kind !== 'batten'}
+      {#if f.face !== 'through' && f.kind !== 'batten' && f.kind !== 'liftFrame'}
         <Num
-          label={f.kind === 'liftFrame' ? '螺丝孔深' : '深度'}
+          label="深度"
           bind:value={() => f.depth ?? 0, (v) => (f.depth = v)}
           min={0}
           max={doc.thickness}
@@ -268,7 +268,7 @@ function setEdge(f: Feature, v: string) {
           左右对称各一条（改一条两条同步）
         </label>
       {:else if f.kind === 'liftFrame'}
-        {@const issues = liftFrameIssues(f.params, outlineSize(doc), doc.thickness, f.depth ?? 0)}
+        {@const issues = liftFrameIssues(f.params, outlineSize(doc))}
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="field-label">按型号填入</span>
           {#each Object.keys(LIFT_FRAME_PRESETS) as name (name)}
@@ -294,7 +294,6 @@ function setEdge(f: Feature, v: string) {
           <Num label="侧支架总长" bind:value={f.params.bracketLength} min={1} />
           <Num label="侧支架宽" bind:value={f.params.bracketWidth} min={1} />
           <Num label="孔线距外沿" bind:value={f.params.holeLineInset} min={0} step={0.5} />
-          <Num label="孔径 Ø" bind:value={f.params.holeDiameter} min={0.1} step={0.5} />
         </div>
         <span class="field-label">支架螺丝孔（以支架中点对称，每项为一对孔的间距；0 为中点单孔）</span>
         <div class="grid grid-cols-3 gap-2">
@@ -349,7 +348,6 @@ function setEdge(f: Feature, v: string) {
             <Num label="距支架孔线" bind:value={f.params.beamHoleOffset} min={0} step={0.5} />
             <Num label="每组个数" unit="个" bind:value={f.params.beamHoleCount} min={0} />
             <Num label="组内前后孔距" bind:value={f.params.beamHolePitch} min={0} step={0.5} />
-            <Num label="孔径 Ø" bind:value={f.params.beamHoleDiameter} min={0.1} step={0.5} />
             <Num label="横梁宽" bind:value={f.params.beamWidth} min={1} />
           </div>
         {/if}

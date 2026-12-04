@@ -82,12 +82,7 @@ export function liftFrameLayout(p: LiftFrameParams, size: Size): LiftFrameLayout
 }
 
 /** 桌架与板尺寸是否匹配，返回问题列表（空表示没问题） */
-export function liftFrameIssues(
-  p: LiftFrameParams,
-  size: Size,
-  thickness: Mm,
-  depth: Mm,
-): string[] {
+export function liftFrameIssues(p: LiftFrameParams, size: Size): string[] {
   const out: string[] = [];
   const l = liftFrameLayout(p, size);
   if (p.span < p.spanMin || p.span > p.spanMax) {
@@ -100,7 +95,6 @@ export function liftFrameIssues(
   if (p.holeLineInset < 0 || p.holeLineInset > p.bracketWidth) out.push('支架孔线不在支架宽度内');
   const [bl, br] = l.beamHoles;
   if (bl.ys.length > 0 && bl.x >= br.x) out.push('横梁左右两组螺丝孔重叠，横梁缩不到这么短');
-  if (depth >= thickness) out.push(`螺丝孔深 ${depth} 不小于板厚 ${thickness}，会打穿`);
   return out;
 }
 

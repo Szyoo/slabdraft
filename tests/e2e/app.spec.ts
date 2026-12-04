@@ -85,11 +85,11 @@ test('升降桌架按型号填入并可增删对称孔', async ({ page }) => {
   await page.getByRole('button', { name: 'Pro / Max-D / Max' }).click();
   await expect(sheet).toContainText('升降桌架 支架575×70');
   await expect(sheet).toContainText('412.5');
-  await expect(sheet).toContainText('12×Ø5 深15 螺丝孔');
+  await expect(sheet).toContainText('12×螺丝孔');
   await page.getByRole('button', { name: '＋ 一对孔' }).click();
-  await expect(sheet).toContainText('16×Ø5 深15 螺丝孔');
+  await expect(sheet).toContainText('16×螺丝孔');
   await page.getByTitle('删除这对孔').first().click();
-  await expect(sheet).toContainText('12×Ø5 深15 螺丝孔');
+  await expect(sheet).toContainText('12×螺丝孔');
 });
 
 test('定位可开启居中，关闭后保持原位', async ({ page }) => {
