@@ -46,6 +46,8 @@ export interface FeatureBase<K extends string, P> {
   id: string;
   kind: K;
   label?: string;
+  /** 图上线条颜色（#rrggbb），不设为黑色 */
+  color?: string;
   face: Face;
   /**
    * 开在桌沿：参考点落在该边上，形状从边向板内延伸、靠边一侧敞开；

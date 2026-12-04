@@ -286,3 +286,18 @@ describe('导出标注倍率', () => {
     expect(px).toBeLessThanOrEqual(1e8);
   });
 });
+
+describe('部件线条颜色', () => {
+  it('部件设了颜色时其线条用该颜色，非法值忽略', () => {
+    const doc = createBoard();
+    const f = createFeature('liftFrame', size);
+    f.color = '#dc2626';
+    const g = createFeature('batten', size);
+    g.color = 'red;}</style>';
+    doc.features.push(f, g);
+    const svg = renderSheet(doc).svg;
+    expect(svg).toContain('style="--c:#dc2626"');
+    expect(svg).not.toContain('</style>"');
+    expect(svg.match(/--c:/g)).toHaveLength(1);
+  });
+});

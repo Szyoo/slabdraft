@@ -65,6 +65,12 @@ export type { PlanFace } from './snaps';
 
 const SIDES: Side[] = ['front', 'right', 'back', 'left'];
 
+/** 部件自定义线条颜色：只接受 #rgb / #rrggbb，其余按黑色 */
+export function colorAttr(f: Feature): string {
+  const c = f.color;
+  return c && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c) ? `style="--c:${c}"` : '';
+}
+
 interface DrawnFeature {
   feature: Feature;
   /** 本视图中可见（实线）或被遮挡（虚线） */
@@ -465,21 +471,23 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   for (const df of view.features) {
     const f = df.feature;
     const cls = df.visible ? 'f' : 'h';
+    const fg = new SvgBuilder();
     for (const inst of df.instances) {
-      inner.path(d(inst.shape), cls);
+      fg.path(d(inst.shape), cls);
       for (const e of inst.extras) {
         if (e.kind === 'countersink' && f.kind === 'hole') {
           const csSide = f.params.countersink?.side ?? 'top';
-          inner.path(d(e.path), csSide === view.face ? 'f' : 'h');
+          fg.path(d(e.path), csSide === view.face ? 'f' : 'h');
         } else if (e.kind === 'phantom') {
-          inner.path(d(e.path), 'p');
+          fg.path(d(e.path), 'p');
         } else if (e.kind === 'thin') {
-          inner.path(d(e.path), 't');
+          fg.path(d(e.path), 't');
         } else if (e.kind === 'hole') {
-          inner.path(d(e.path), cls);
+          fg.path(d(e.path), cls);
         }
       }
     }
+    inner.group(fg, colorAttr(f));
   }
   svg.group(inner, `clip-path="url(#${clipId})"`);
 
@@ -487,11 +495,13 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame) {
   for (const df of view.features) {
     if (df.feature.kind !== 'hole') continue;
     const r = (df.feature.params.diameter / 2) * frame.k + 1.5 * u;
+    const cg = new SvgBuilder();
     for (const inst of df.instances) {
       const c = { x: frame.ox + inst.origin.x * frame.k, y: frame.oy - inst.origin.y * frame.k };
-      svg.line(c.x - r, c.y, c.x + r, c.y, 'c');
-      svg.line(c.x, c.y - r, c.x, c.y + r, 'c');
+      cg.line(c.x - r, c.y, c.x + r, c.y, 'c');
+      cg.line(c.x, c.y - r, c.x, c.y + r, 'c');
     }
+    svg.group(cg, colorAttr(df.feature));
   }
 
   // 已占用区域：板外形、特征轮廓、尺寸线与尺寸界线、已放置的文字

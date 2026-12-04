@@ -113,6 +113,16 @@ function toggleArray(f: Feature, on: boolean) {
 function setEdge(f: Feature, v: string) {
   f.edge = v === 'inside' ? undefined : (v as Side);
 }
+
+/** 线条颜色常用色，黑色即默认 */
+const LINE_COLORS: Array<[string, string]> = [
+  ['#000000', '黑（默认）'],
+  ['#dc2626', '红'],
+  ['#2563eb', '蓝'],
+  ['#16a34a', '绿'],
+  ['#ea580c', '橙'],
+  ['#9333ea', '紫'],
+];
 </script>
 
 <section class="panel">
@@ -140,7 +150,10 @@ function setEdge(f: Feature, v: string) {
               : 'hover:bg-stone-100'}"
             onclick={() => (selected = f.id === selected ? null : f.id)}
           >
-            <span class="font-medium">{f.label || FEATURE_LABEL[f.kind]}</span>
+            {#if f.color}<span
+                class="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle"
+                style="background: {f.color}"
+              ></span>{/if}<span class="font-medium">{f.label || FEATURE_LABEL[f.kind]}</span>
             <span class="ml-1 text-xs text-stone-500">{featureCallout(f)}</span>
           </button>
         </li>
@@ -166,6 +179,34 @@ function setEdge(f: Feature, v: string) {
             </select>
           </label>
         {/if}
+      </div>
+
+      <div class="field">
+        <span class="field-label">线条颜色</span>
+        <div class="flex items-center gap-1.5">
+          {#each LINE_COLORS as [c, name] (c)}
+            <button
+              class="h-5 w-5 rounded-full border {(f.color ?? '#000000') === c
+                ? 'ring-2 ring-sky-500 ring-offset-1'
+                : 'border-stone-300'}"
+              style="background: {c}"
+              title={name}
+              aria-label="线条颜色 {name}"
+              onclick={() => (f.color = c === '#000000' ? undefined : c)}
+            ></button>
+          {/each}
+          <input
+            type="color"
+            class="h-6 w-8 cursor-pointer rounded border border-stone-300 bg-white p-0"
+            aria-label="自定义线条颜色"
+            title="自定义颜色"
+            value={f.color ?? '#000000'}
+            oninput={(e) => {
+              const c = e.currentTarget.value;
+              f.color = c === '#000000' ? undefined : c;
+            }}
+          />
+        </div>
       </div>
 
       {#if EDGE_CAPABLE.has(f.kind)}
