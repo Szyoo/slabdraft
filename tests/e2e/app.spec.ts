@@ -119,12 +119,23 @@ test('图上添加尺寸后可点选删除', async ({ page }) => {
   // 第一次 Esc 结束这一串，第二次退出添加
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  const dim = sheet.locator('[data-dim] text').first();
+  const dim = sheet.locator('[data-dim]:not([data-dim^="auto:"]) text').first();
   await expect(dim).toBeVisible();
   const tb = await dim.boundingBox();
   if (!tb) throw new Error('找不到尺寸文字');
   await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
   await page.getByRole('button', { name: '删除尺寸' }).click();
   await expect(page.getByTestId('manual-dim')).toHaveCount(0);
-  await expect(sheet.locator('[data-dim]')).toHaveCount(0);
+  await expect(sheet.locator('[data-dim]:not([data-dim^="auto:"])')).toHaveCount(0);
+  // 自带尺寸也能点选删除，再全部恢复
+  const n = await sheet.locator('[data-dim^="auto:top/outline:0"]').count();
+  expect(n).toBe(1);
+  const ob = await sheet.locator('[data-dim^="auto:top/outline:0"] text').boundingBox();
+  if (!ob) throw new Error('找不到外形尺寸');
+  await page.mouse.click(ob.x + ob.width / 2, ob.y + ob.height / 2);
+  await page.keyboard.press('Delete');
+  await expect(sheet.locator('[data-dim^="auto:top/outline:0"]')).toHaveCount(0);
+  await expect(sheet.locator('[data-dim^="auto:bottom/outline:0"]')).toHaveCount(1);
+  await page.getByRole('button', { name: '全部恢复' }).click();
+  await expect(sheet.locator('[data-dim^="auto:top/outline:0"]')).toHaveCount(1);
 });
