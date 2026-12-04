@@ -14,8 +14,10 @@ export type EdgeProfile =
   | { kind: 'straight' }
   | { kind: 'roundTop'; r: Mm }
   | { kind: 'roundBoth'; r: Mm }
+  /** 上沿斜边：竖直方向切去 depth，斜面与板面夹角 angle（度） */
   | { kind: 'bevel'; angle: number; depth: Mm }
-  | { kind: 'knife'; angle: number }
+  /** 刀口：边缘只留 edge 厚，下方以 angle（度，与板面夹角）斜切回去 */
+  | { kind: 'knife'; angle: number; edge: Mm }
   | { kind: 'banding'; thickness: Mm };
 
 export type Outline =
