@@ -126,11 +126,19 @@ export function chainManual(items: ManualItem[]): ManualItem[][] {
   const sorted = [...items].sort((a, b) => span(a)[0] - span(b)[0]);
   for (const m of sorted) {
     const [lo, hi] = span(m);
+    // 拆出来的单独一道
+    if (m.md.solo) {
+      groups.push([m]);
+      continue;
+    }
     const g = groups.find(
       (g) =>
+        !g[0]?.md.solo &&
         g[0]?.axis === m.axis &&
         g[0]?.md.near === m.md.near &&
         g.some((o) => {
+          // 首尾相接，或拆走中间一段后仍属同一组
+          if (m.md.group && o.md.group === m.md.group) return true;
           const [l, h] = span(o);
           return Math.abs(h - lo) < EPS || Math.abs(l - hi) < EPS;
         }) &&
@@ -155,8 +163,12 @@ interface DrawnFeature {
 }
 
 interface Callout {
+  /** 标识（不含视图前缀），拖动后的位置按它存 */
+  key: string;
   anchor: Point;
   text: string;
+  /** 拖到的拐点位置（视图坐标），不设则自动找位置 */
+  at?: Point;
   /** 引出方向：1 向右上，-1 向左上 */
   dir: 1 | -1;
 }
@@ -231,7 +243,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
   const toView = (p: Point) => apply(m, p);
 
   const features: DrawnFeature[] = doc.features
-    .filter((f) => drawnIn(f, face))
+    .filter((f) => drawnIn(f, face) && !f.hidden)
     .map((f) => ({
       feature: f,
       visible: visibleIn(f, face),
@@ -388,6 +400,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
         const top = hs[hs.length - 1];
         if (top !== undefined) {
           callouts.push({
+            key: `${f.id}:screw`,
             anchor: { x: vx(far.b.holeX), y: top },
             text: `${hs.length * 2}×螺丝孔`,
             dir: R ? 1 : -1,
@@ -412,6 +425,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
             });
           }
           callouts.push({
+            key: `${f.id}:beam`,
             anchor: { x: gx, y: gy1 },
             text: `${g.ys.length * 2}×横梁孔`,
             dir: R ? -1 : 1,
@@ -451,7 +465,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     // 参考物的引出文字带上名称，一眼看出是什么东西
     const text =
       f.kind === 'reference' ? `${f.label || '参考物'} ${featureCallout(f)}` : featureCallout(f);
-    callouts.push({ anchor, text, dir: anchor.x > W * 0.75 ? -1 : 1 });
+    callouts.push({ key: f.id, anchor, text, dir: anchor.x > W * 0.75 ? -1 : 1 });
     // 清空了这个部件的尺寸：去掉刚加的尺寸，桌沿开口也不进连续尺寸
     if (f.hideDims) {
       dims.length = keyFrom;
@@ -480,7 +494,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
       const f = c.kind === 'radius' ? 1 - Math.SQRT1_2 : 0.5;
       const anchor = { x: cr.at.x + cr.dir.x * k * f, y: cr.at.y + cr.dir.y * k * f };
       const text = c.kind === 'radius' ? `R${c.r}` : c.kind === 'chamfer' ? `C${c.c}` : '';
-      callouts.push({ anchor, text, dir: cr.dir.x > 0 ? -1 : 1 });
+      callouts.push({ key: `corner:${i}`, anchor, text, dir: cr.dir.x > 0 ? -1 : 1 });
     });
   }
 
@@ -526,6 +540,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
 
   // 图上删除过的自带尺寸不再画；标识带上视图，正反面分开删
   const hidden = new Set(doc.hiddenDims ?? []);
+  const solo = new Set(doc.dimSolo ?? []);
   // 自带尺寸贴着对象画：单道的设置优先，其次部件“尺寸贴着部件画”
   const byId = new Map(doc.features.map((f) => [f.id, f]));
   const nearOf = (key: string): 'a' | 'b' | 'auto' | null => {
@@ -568,6 +583,8 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
       dims.splice(i, 1);
       continue;
     }
+    // 从连续尺寸里拆出来的单独排
+    if (solo.has(d.key)) d.chain = undefined;
     const at = doc.dimAt?.[d.key];
     if (at !== undefined) d.fixedAt = at;
     else placeNear(d, nearOf(d.key));
@@ -578,8 +595,22 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
   const targetGeom = new Map([...targets, ...dimTargets].map((t) => [t.key, t.geom]));
   // 依次求出，后加的尺寸可以接在先加的尺寸界线上
   const resolvedManual: Record<string, ResolvedDim> = {};
+  // 量到隐藏部件（或量到这类尺寸上）的自定义尺寸一起隐藏
+  const hiddenIds = doc.features.filter((f) => f.hidden).map((f) => f.id);
+  const hiddenMd = new Set<string>();
+  const refHidden = (key: string | undefined) =>
+    !!key &&
+    (hiddenIds.some((id) => key.startsWith(`f:${id}:`) || key.startsWith(`ad:${face}/${id}:`)) ||
+      (key.startsWith('md:') && hiddenMd.has(key.slice(3, key.lastIndexOf(':')))));
   const manual = (doc.dimensions ?? [])
     .filter((md) => md.view === face)
+    .filter((md) => {
+      if (refHidden(md.a?.key) || refHidden(md.b?.key)) {
+        hiddenMd.add(md.id);
+        return false;
+      }
+      return true;
+    })
     .map((md) => {
       const r = resolveManual(md, targetGeom);
       resolvedManual[md.id] = r;
@@ -653,15 +684,31 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     if (covered) dims.splice(i, 1);
   }
   // 吸附目标换到视图坐标
-  const snapsView: SnapTarget[] = targets.map((t) => ({
-    key: t.key,
-    geom:
-      t.geom.kind === 'point'
-        ? { kind: 'point', p: toView(t.geom.p) }
-        : { kind: 'line', a: toView(t.geom.a), b: toView(t.geom.b) },
-  }));
+  const snapsView: SnapTarget[] = targets
+    .filter((t) => !hiddenIds.some((id) => t.key.startsWith(`f:${id}:`)))
+    .map((t) => ({
+      key: t.key,
+      geom:
+        t.geom.kind === 'point'
+          ? { kind: 'point', p: toView(t.geom.p) }
+          : { kind: 'line', a: toView(t.geom.a), b: toView(t.geom.b) },
+    }));
+
+  // 拖动过的引出文字放回原处
+  for (const c of callouts) {
+    const at = doc.calloutAt?.[`${face}/${c.key}`];
+    if (at) c.at = at;
+  }
 
   const placed = placeDims(dims);
+  const reach = reachOf(placed, W, D);
+  for (const c of callouts) {
+    if (!c.at) continue;
+    reach.above = Math.max(reach.above, c.at.y - D);
+    reach.below = Math.max(reach.below, -c.at.y);
+    reach.left = Math.max(reach.left, -c.at.x);
+    reach.right = Math.max(reach.right, c.at.x - W);
+  }
   const band = (side: DimSide) => {
     const n = tierCount(placed, side);
     return n > 0 ? DIM_GAP + (n - 1) * DIM_STEP + 4 : 4;
@@ -679,7 +726,7 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
     snaps: snapsView,
     manual: resolvedManual,
     callouts,
-    reach: reachOf(placed, W, D),
+    reach,
     margin: {
       above: Math.max(band('above'), calloutPad),
       below: band('below') + 9,
@@ -836,9 +883,13 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): Sna
         b: e.y - 0.2 * u,
       };
     };
+    // 拖动过的放在拖到的位置，文字朝离开引出点的方向
+    const fixed = c.at && { x: frame.ox + c.at.x * frame.k, y: frame.oy - c.at.y * frame.k };
     // 找既不压字压线、引出线又不穿过文字、且不出界的位置；找不到时取冲突最少的
-    let best: { elbow: Point; dx: number; n: number } | null = null;
-    search: for (const [hx, vy] of offsets) {
+    let best: { elbow: Point; dx: number; n: number } | null = fixed
+      ? { elbow: fixed, dx: fixed.x >= a.x ? 1 : -1, n: 0 }
+      : null;
+    search: for (const [hx, vy] of fixed ? [] : offsets) {
       for (const [dx, dy] of [
         [c.dir, -1],
         [-c.dir, -1],
@@ -865,7 +916,15 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): Sna
     obs.boxes.push(q);
     const end = { x: chosen.elbow.x + chosen.dx * w, y: chosen.elbow.y };
     obs.segs.push([a, chosen.elbow], [chosen.elbow, end]);
-    drawLeader(svg, a, chosen.elbow, c.text, w, u);
+    // 包一层加上点选区域，图上可拖动
+    const g = new SvgBuilder();
+    drawLeader(g, a, chosen.elbow, c.text, w, u);
+    g.rect(q.l, q.t, q.r - q.l, q.b - q.t, 'hit');
+    g.line(chosen.elbow.x, chosen.elbow.y, end.x, end.y, 'hit');
+    svg.group(
+      g,
+      `class="co" data-callout="${view.face}/${c.key}" data-face="${view.face}" data-ex="${chosen.elbow.x}" data-ey="${chosen.elbow.y}"`,
+    );
   }
 
   const bottom = frame.oy + margin.below - 3;

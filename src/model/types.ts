@@ -54,6 +54,8 @@ export interface FeatureBase<K extends string, P> {
   hideDims?: boolean;
   /** 这个部件的自带尺寸贴着部件画，不排到板外 */
   dimNear?: boolean;
+  /** 图上不画这个部件，连同它的尺寸、引出文字和量到它的自定义尺寸 */
+  hidden?: boolean;
   face: Face;
   /**
    * 开在桌沿：参考点落在该边上，形状从边向板内延伸、靠边一侧敞开；
@@ -95,6 +97,10 @@ export interface ManualDimension {
   near?: 'a' | 'b';
   /** 拖到的尺寸线位置（视图坐标：横向尺寸为 y，竖向为 x），设了就画在这里 */
   at?: number;
+  /** 从连续尺寸里拆出来，单独一道 */
+  solo?: boolean;
+  /** 同组的尺寸画成一串，即使中间拆走了一段不再首尾相接 */
+  group?: string;
   text?: string;
 }
 

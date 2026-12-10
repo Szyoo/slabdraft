@@ -22,6 +22,10 @@ export interface Board {
   dimNear?: Record<string, 'out' | 'a' | 'b'>;
   /** 单道自带尺寸拖到的尺寸线位置（视图坐标） */
   dimAt?: Record<string, number>;
+  /** 从连续尺寸里拆出来单独排的自带尺寸（按尺寸标识） */
+  dimSolo?: string[];
+  /** 拖动过的引出文字：拐点位置（视图坐标），按“视图/标识” */
+  calloutAt?: Record<string, { x: number; y: number }>;
 }
 
 /** 项目文件：一组桌板 */

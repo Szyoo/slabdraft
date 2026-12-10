@@ -187,19 +187,34 @@ function setNear(f: Feature, on: boolean) {
   {:else}
     <ul class="my-2 flex flex-col gap-0.5">
       {#each doc.features as f (f.id)}
-        <li>
+        <li class="flex items-center gap-0.5">
           <button
-            class="w-full rounded px-2 py-1 text-left text-sm {f.id === selected
+            class="min-w-0 flex-1 rounded px-2 py-1 text-left text-sm {f.id === selected
               ? 'bg-sky-100 text-sky-900'
-              : 'hover:bg-stone-100'}"
+              : 'hover:bg-stone-100'} {f.hidden ? 'opacity-50' : ''}"
             onclick={() => (selected = f.id === selected ? null : f.id)}
           >
             {#if f.color}<span
                 class="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle"
                 style="background: {f.color}"
-              ></span>{/if}<span class="font-medium">{f.label || FEATURE_LABEL[f.kind]}</span>
+              ></span>{/if}<span class="font-medium {f.hidden ? 'line-through' : ''}"
+              >{f.label || FEATURE_LABEL[f.kind]}</span
+            >
             <span class="ml-1 text-xs text-stone-500">{featureCallout(f)}</span>
           </button>
+          <button
+            class="shrink-0 rounded px-1.5 py-1 text-xs {f.hidden
+              ? 'text-stone-400 hover:bg-stone-100'
+              : 'text-stone-600 hover:bg-stone-100'}"
+            aria-pressed={!!f.hidden}
+            aria-label="{f.hidden ? '显示' : '隐藏'}「{f.label || FEATURE_LABEL[f.kind]}」"
+            title={f.hidden
+              ? '在图上显示'
+              : '图上不画这个部件，连同它的尺寸、引出文字和量到它的自定义尺寸'}
+            onclick={() => {
+              f.hidden = !f.hidden || undefined;
+            }}>{f.hidden ? '显示' : '隐藏'}</button
+          >
         </li>
       {/each}
     </ul>

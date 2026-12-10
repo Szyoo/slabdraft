@@ -247,3 +247,40 @@ test('加参考物，画出占地范围并提示与圆孔重叠', async ({ page 
   await expect(page.getByLabel('删除第 4 个点')).toBeVisible();
   await expect(page.getByTestId('ref-issues')).toBeVisible();
 });
+
+test('连续尺寸拆出点中的一道，引出文字可拖动，部件可隐藏', async ({ page }) => {
+  const sheet = page.getByTestId('sheet');
+  await page.getByRole('button', { name: '＋腰型槽' }).click();
+  await page.getByLabel('位置').selectOption('back');
+  const chain = sheet.locator('[data-chain="top|edge-back"]');
+  await expect(chain).toHaveCount(3);
+  const t = await chain.nth(1).locator('text').boundingBox();
+  if (!t) throw new Error('找不到尺寸');
+  await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
+  await page.getByRole('button', { name: '拆出这一道' }).click();
+  await expect(chain).toHaveCount(2);
+  await expect(sheet.locator('.md.sel')).toHaveCount(1);
+
+  // 拖动引出文字
+  const co = sheet.locator('[data-callout^="top/"]').first();
+  const box = await co.locator('text').boundingBox();
+  if (!box) throw new Error('找不到引出文字');
+  const before = Number(await co.getAttribute('data-ex'));
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y + 10, { steps: 5 });
+  await page.mouse.move(x + 60, y + 20, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await co.getAttribute('data-ex'))).toBeGreaterThan(before);
+  await page.getByRole('button', { name: '复位标注' }).click();
+  await expect.poll(async () => Number(await co.getAttribute('data-ex'))).toBeCloseTo(before, 1);
+
+  // 隐藏部件：图上不再有它和它的尺寸
+  await page.getByRole('button', { name: /^隐藏「/ }).click();
+  await expect(sheet.locator('[data-callout^="top/"]')).toHaveCount(0);
+  await expect(chain).toHaveCount(0);
+  await page.getByRole('button', { name: /^显示「/ }).click();
+  await expect(sheet.locator('[data-callout^="top/"]')).toHaveCount(1);
+});

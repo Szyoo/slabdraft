@@ -152,6 +152,28 @@ function deleteDims(ids: string[]) {
   if (mids.size > 0) b.dimensions = b.dimensions.filter((d) => !mids.has(d.id));
 }
 
+/** 从连续尺寸里拆出点中的一道，其余仍画成一串 */
+function splitDim(id: string, chainIds: string[]) {
+  const b = editor.board;
+  if (id.startsWith('auto:')) {
+    b.dimSolo = [...new Set([...(b.dimSolo ?? []), id.slice(5)])];
+    return;
+  }
+  const rest = new Set(chainIds.filter((x) => x !== id && !x.startsWith('auto:')));
+  // 剩下的编成一组：拆走中间一段后两边不再首尾相接，也还是一串
+  const group = b.dimensions.find((d) => rest.has(d.id) && d.group)?.group ?? [...rest][0];
+  b.dimensions = b.dimensions.map((d) =>
+    d.id === id ? { ...d, solo: true, group: undefined } : rest.has(d.id) ? { ...d, group } : d,
+  );
+}
+
+/** 拖动引出文字；at 为 null 时回到自动位置 */
+function moveCallout(key: string, at: { x: number; y: number } | null) {
+  const b = editor.board;
+  if (at) b.calloutAt = { ...b.calloutAt, [key]: at };
+  else b.calloutAt = withoutKeys(b.calloutAt, [key]);
+}
+
 /** 拖动：尺寸线放到 at（视图坐标） */
 function dragDims(ids: string[], at: number) {
   const b = editor.board;
@@ -248,6 +270,8 @@ function dragDims(ids: string[], at: number) {
         onmovedim={moveDims}
         ondeletedim={deleteDims}
         ondragdim={dragDims}
+        onsplitdim={splitDim}
+        oncallout={moveCallout}
         onmeasure={(a, b) => {
           const v = sheet.views.find((x) => x.face === a.face);
           if (!v) return;

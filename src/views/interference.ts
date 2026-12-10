@@ -86,7 +86,7 @@ export function referenceIssues(doc: Board, f: Feature): string[] {
     if (g.id === f.id || !sameFace(f, g)) continue;
     const theirs = footprints(g, doc);
     if (mine.some((a) => theirs.some((b) => overlaps(a, b)))) {
-      out.push(`与「${g.label || FEATURE_LABEL[g.kind]}」重叠`);
+      out.push(`与「${g.label || FEATURE_LABEL[g.kind]}」重叠${g.hidden ? '（已隐藏）' : ''}`);
     }
   }
   return out;

@@ -30,6 +30,10 @@ interface Props {
   onmovedim?: (ids: string[]) => void;
   /** 拖动选中的尺寸：尺寸线放到视图坐标 at（横向尺寸为 y，竖向为 x） */
   ondragdim?: (ids: string[], at: number) => void;
+  /** 从连续尺寸里拆出点中的一道，其余仍连在一起；chainIds 为整串 */
+  onsplitdim?: (id: string, chainIds: string[]) => void;
+  /** 拖动引出文字：拐点放到视图坐标 at；null 恢复自动位置 */
+  oncallout?: (key: string, at: { x: number; y: number } | null) => void;
 }
 let {
   svg,
@@ -41,6 +45,8 @@ let {
   ondeletedim,
   onmovedim,
   ondragdim,
+  onsplitdim,
+  oncallout,
   views = [],
 }: Props = $props();
 
@@ -56,6 +62,54 @@ function selectionEls(sel: { chain: string | null; id: string } | null): Element
     ? `[data-chain="${CSS.escape(sel.chain)}"]`
     : `[data-dim="${CSS.escape(sel.id)}"]`;
   return [...sheetEl.querySelectorAll(q)];
+}
+
+/** 拆出点中的那一道，选中改为只选它 */
+function splitSelected() {
+  if (!selected || selIds.length < 2) return;
+  onsplitdim?.(selected.id, selIds);
+  selected = { chain: null, id: selected.id };
+}
+
+/** 图上选中的引出文字 */
+let selCallout = $state<string | null>(null);
+$effect(() => {
+  void svg;
+  for (const el of sheetEl.querySelectorAll('.co.sel')) el.classList.remove('sel');
+  if (!selCallout) return;
+  const el = sheetEl.querySelector(`[data-callout="${CSS.escape(selCallout)}"]`);
+  if (el) el.classList.add('sel');
+  else selCallout = null;
+});
+
+/** 光标下的引出文字 */
+function calloutAt(cx: number, cy: number): Element | null {
+  return (
+    document
+      .elementsFromPoint(cx, cy)
+      .find((el) => el.closest('[data-callout]'))
+      ?.closest('[data-callout]') ?? null
+  );
+}
+
+// 拖动引出文字：按下时记住拐点和光标位置（图纸坐标），按位移挪动拐点
+let coDrag: {
+  key: string;
+  face: string;
+  e: { x: number; y: number };
+  p: { x: number; y: number };
+} | null = null;
+function dragCallout(cx: number, cy: number) {
+  const d = coDrag;
+  if (!d) return;
+  const v = views.find((x) => x.face === d.face);
+  if (!v) return;
+  const p = toPaper(cx, cy);
+  const ex = d.e.x + p.x - d.p.x;
+  const ey = d.e.y + p.y - d.p.y;
+  const at = { x: Math.round((ex - v.ox) / v.k), y: Math.round((v.oy - ey) / v.k) };
+  cancelAnimationFrame(dragFrame);
+  dragFrame = requestAnimationFrame(() => oncallout?.(d.key, at));
 }
 
 function deleteSelected() {
@@ -211,8 +265,21 @@ let dragging = $state(false);
 
 function onPointerDown(e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // 按在引出文字上：直接拖它
+  if (!measuring && pointers.size === 0) {
+    const co = calloutAt(e.clientX, e.clientY);
+    if (co) {
+      const p = toPaper(e.clientX, e.clientY);
+      coDrag = {
+        key: co.getAttribute('data-callout') ?? '',
+        face: co.getAttribute('data-face') ?? 'top',
+        e: { x: Number(co.getAttribute('data-ex')), y: Number(co.getAttribute('data-ey')) },
+        p: { x: p.x, y: p.y },
+      };
+    }
+  }
   // 按在选中的尺寸上：拖它，不平移图纸
-  if (!measuring && selected && pointers.size === 0) {
+  if (!measuring && !coDrag && selected && pointers.size === 0) {
     const hit = dimAt(e.clientX, e.clientY);
     if (hit && selEls.includes(hit)) {
       dimDrag = {
@@ -240,6 +307,14 @@ function onPointerMove(e: PointerEvent) {
   if (!prev) return;
   const cur = { x: e.clientX, y: e.clientY };
   pointers.set(e.pointerId, cur);
+  if (coDrag) {
+    if (downAt && Math.hypot(cur.x - downAt.x, cur.y - downAt.y) >= 5) {
+      selCallout = coDrag.key;
+      selected = null;
+      dragCallout(cur.x, cur.y);
+    }
+    return;
+  }
   if (dimDrag) {
     if (downAt && Math.hypot(cur.x - downAt.x, cur.y - downAt.y) >= 5) dragTo(cur.x, cur.y);
     return;
@@ -272,13 +347,16 @@ function onPointerUp(e: PointerEvent) {
     pointers.size === 1 &&
     Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5
   ) {
-    // 点到尺寸就选中（连成一串的整串选中），点空白处取消
-    const hit = dimAt(e.clientX, e.clientY);
+    // 点到尺寸就选中（连成一串的整串选中），点到引出文字选中它，点空白处取消
+    const co = calloutAt(e.clientX, e.clientY);
+    const hit = co ? null : dimAt(e.clientX, e.clientY);
+    selCallout = co?.getAttribute('data-callout') ?? null;
     selected = hit
       ? { chain: hit.getAttribute('data-chain'), id: hit.getAttribute('data-dim') ?? '' }
       : null;
   }
   dimDrag = null;
+  coDrag = null;
   downAt = null;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinchStart = 0;
@@ -289,6 +367,7 @@ function onPointerUp(e: PointerEvent) {
 <svelte:window
   onkeydown={(e) => {
     if (measuring && e.key === 'Escape') cancel();
+    if (selCallout && e.key === 'Escape') selCallout = null;
     if (!selected) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -371,12 +450,29 @@ function onPointerUp(e: PointerEvent) {
     </div>
   </div>
   <div
-    class="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 p-1 text-sm shadow"
+    class="absolute right-3 bottom-3 left-3 ml-auto flex w-fit flex-wrap items-center justify-end gap-1 rounded-lg [&_button]:whitespace-nowrap border border-stone-200 bg-white/95 p-1 text-sm shadow"
   >
+    {#if selCallout && !measuring}
+      <span class="px-1 text-xs text-sky-700">按住标注拖动可移位置</span>
+      <button
+        class="btn px-2 py-0.5"
+        onclick={() => {
+          if (selCallout) oncallout?.(selCallout, null);
+        }}
+        title="让这条引出文字回到自动找的位置">复位标注</button
+      >
+    {/if}
     {#if selected && !measuring}
       <span class="px-1 text-xs text-sky-700"
         >{selIds.length > 1 ? `已选整串 ${selIds.length} 道，` : ''}按住拖动可移位置</span
       >
+      {#if selIds.length > 1}
+        <button
+          class="btn px-2 py-0.5"
+          onclick={splitSelected}
+          title="把点中的这一道从连续尺寸里拆出来单独一道，其余仍连在一起">拆出这一道</button
+        >
+      {/if}
       <button
         class="btn px-2 py-0.5"
         onclick={() => onmovedim?.(selIds)}
@@ -419,6 +515,19 @@ function onPointerUp(e: PointerEvent) {
 }
 .sheet :global(.md.sel) {
   cursor: move;
+}
+.sheet :global(.co) {
+  cursor: move;
+}
+.sheet :global(.co:hover .t),
+.sheet :global(.co.sel .t) {
+  stroke: #0284c7;
+}
+.sheet :global(.co:hover text),
+.sheet :global(.co.sel text),
+.sheet :global(.co:hover .ar),
+.sheet :global(.co.sel .ar) {
+  fill: #0284c7;
 }
 .sheet :global(.md:hover .t),
 .sheet :global(.md.sel .t) {
