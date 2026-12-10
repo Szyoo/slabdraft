@@ -145,12 +145,12 @@ test('一键清空部件尺寸并恢复', async ({ page }) => {
   const autoDims = sheet.locator('[data-dim^="auto:"]');
   const base = await autoDims.count();
   await page.getByRole('button', { name: '＋圆孔' }).click();
-  await expect(autoDims).toHaveCount(base + 2);
+  await expect(autoDims).toHaveCount(base + 4);
   await page.getByRole('button', { name: '清空这个部件的尺寸' }).click();
   await expect(autoDims).toHaveCount(base);
   await expect(sheet).toContainText('Ø60 通');
   await page.getByRole('button', { name: '恢复尺寸' }).click();
-  await expect(autoDims).toHaveCount(base + 2);
+  await expect(autoDims).toHaveCount(base + 4);
 });
 
 test('尺寸端点可选在其他尺寸的尺寸界线上', async ({ page }) => {

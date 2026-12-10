@@ -195,7 +195,8 @@ export function visibleIn(f: Feature, face: PlanFace): boolean {
 /** 特征的尺寸是否标在该视图：贯穿特征只标在正面，桌腿标在反面 */
 function dimensionedIn(f: Feature, face: PlanFace): boolean {
   if (f.kind === 'liftFrame') return face === 'bottom';
-  return f.face === face || (f.face === 'through' && face === 'top');
+  // 贯穿的正反面视图都标注
+  return f.face === face || f.face === 'through';
 }
 
 function insetLines(doc: Board, face: PlanFace): Path[] {

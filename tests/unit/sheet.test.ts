@@ -544,3 +544,19 @@ describe('拖动尺寸位置', () => {
     expect(d?.fixedAt).toBe(350);
   });
 });
+
+describe('贯穿部件两面标注', () => {
+  it('贯穿的圆孔在正面、反面视图都有引出标注和定位尺寸，只开在一面的不重复', () => {
+    const doc = createBoard();
+    const f = createFeature('hole', size);
+    f.face = 'through';
+    doc.features.push(f);
+    for (const face of ['top', 'bottom'] as const) {
+      const plan = buildPlan(doc, face);
+      expect(plan.callouts.some((c) => c.text.includes('Ø60 通'))).toBe(true);
+      expect(plan.dims.filter((d) => d.key?.startsWith(`${face}/${f.id}:`))).toHaveLength(2);
+    }
+    f.face = 'top';
+    expect(buildPlan(doc, 'bottom').callouts.some((c) => c.text.includes('Ø'))).toBe(false);
+  });
+});
