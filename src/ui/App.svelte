@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onMount } from 'svelte';
 import { Editor } from '../editor/store.svelte';
 import {
   baseName,
@@ -11,14 +12,18 @@ import {
 } from '../export';
 import { newId } from '../features';
 import { paperToBoard, renderSheet } from '../sheet';
+import { SyncStore } from '../sync/store.svelte';
 import BoardTabs from './BoardTabs.svelte';
 import DimensionPanel from './panels/DimensionPanel.svelte';
 import FeaturePanel from './panels/FeaturePanel.svelte';
 import ShapePanel from './panels/ShapePanel.svelte';
 import TitlePanel from './panels/TitlePanel.svelte';
 import SheetViewer from './SheetViewer.svelte';
+import SyncControl from './SyncControl.svelte';
 
 const editor = new Editor();
+const sync = new SyncStore(editor);
+onMount(() => void sync.init());
 // 屏幕放大查看时标注按 1/放大倍数 重新生成，使文字、箭头在屏幕上保持原大小；
 // 缩放停下后再重新生成，避免捏合过程中频繁重排
 let zoom = $state(1);
@@ -180,6 +185,7 @@ function dragDims(ids: string[], at: number) {
       >重做</button
     >
     <span class="flex-1"></span>
+    <SyncControl {sync} />
     <span class="text-xs text-stone-500">比例 1:{sheet.scale} · {editor.board.title.paper}</span>
     <label class="flex items-center gap-1 text-xs text-stone-500" title="导出时箭头、文字等标注的大小，与在该显示倍率下看到的一致">
       导出标注

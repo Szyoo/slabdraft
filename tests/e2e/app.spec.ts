@@ -194,3 +194,46 @@ test('连成一串的尺寸整串选中并拖动位置', async ({ page }) => {
   );
   expect(new Set(ys.map((v) => Math.round(v ?? 0))).size).toBe(1);
 });
+
+test('连接同步服务器后，本机改动上传，服务器上被别处改动后读进来', async ({ page }) => {
+  // 页面请求被拦下，用内存里的假服务器代替（服务器本身的行为在单测里覆盖）
+  let rev = 0;
+  let project: unknown = null;
+  await page.route('**/api/doc', async (route) => {
+    const req = route.request();
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'authorization, content-type, if-match',
+      'access-control-allow-methods': 'GET, PUT, OPTIONS',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.method() === 'PUT') {
+      if (req.headers()['if-match'] !== String(rev)) {
+        return route.fulfill({ status: 412, headers: cors, json: { rev } });
+      }
+      project = JSON.parse(req.postData() ?? '{}').project;
+      rev += 1;
+      return route.fulfill({ headers: cors, json: { rev } });
+    }
+    return route.fulfill({ headers: cors, json: { rev, project } });
+  });
+
+  await page.getByRole('button', { name: '同步', exact: true }).click();
+  await page.getByLabel('服务器地址').fill('https://sync.example.com');
+  await page.getByLabel('令牌').fill('test-token-0123456789');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('button', { name: /已同步/ })).toBeVisible();
+  expect(rev).toBe(1);
+
+  // 本机改动自动上传
+  await page.getByLabel('名称').first().fill('同步测试板');
+  await expect.poll(() => JSON.stringify(project).includes('同步测试板')).toBe(true);
+
+  // 另一台设备改了：回到窗口时读进来
+  const p = JSON.parse(JSON.stringify(project));
+  p.boards[0].title.name = '来自另一台';
+  project = p;
+  rev += 1;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('名称').first()).toHaveValue('来自另一台');
+});

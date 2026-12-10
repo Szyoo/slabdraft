@@ -27,6 +27,7 @@
     "@playwright/test": "^1.65.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
     "svelte": "^5.60.0",
     "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.5",

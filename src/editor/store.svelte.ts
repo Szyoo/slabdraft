@@ -30,6 +30,8 @@ export class Editor {
   private last = this.snapshot();
   canUndo = $state(false);
   canRedo = $state(false);
+  /** 项目变化并存盘后调用（同步用） */
+  onChange: (() => void) | null = null;
 
   /** 当前桌板 */
   get board(): Board {
@@ -86,6 +88,17 @@ export class Editor {
     this.record();
   }
 
+  /** 采用别的设备改过的项目：保留当前桌板和选中的部件，可撤销 */
+  applyRemote(project: Project) {
+    this.record();
+    this.project = JSON.parse(JSON.stringify(project)) as Project;
+    this.active = Math.min(this.active, this.project.boards.length - 1);
+    if (this.selectedFeature && !this.board.features.some((f) => f.id === this.selectedFeature)) {
+      this.selectedFeature = null;
+    }
+    this.record();
+  }
+
   reset() {
     this.replace(createProject());
   }
@@ -135,6 +148,7 @@ export class Editor {
     } catch {
       // 存储不可用时忽略，不影响编辑
     }
+    this.onChange?.();
   }
 
   private sync() {
