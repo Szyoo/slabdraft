@@ -1,5 +1,14 @@
 import type { Feature } from '../features';
-import type { Corner, EdgeProfile, ManualDimension, Mm, Outline, Side, TitleBlock } from './types';
+import type {
+  Corner,
+  DimStyle,
+  EdgeProfile,
+  ManualDimension,
+  Mm,
+  Outline,
+  Side,
+  TitleBlock,
+} from './types';
 
 export const DOCUMENT_VERSION = 4;
 
@@ -24,6 +33,8 @@ export interface Board {
   dimAt?: Record<string, number>;
   /** 从连续尺寸里拆出来单独排的自带尺寸（按尺寸标识） */
   dimSolo?: string[];
+  /** 尺寸线（含引出线）统一的线型、颜色、粗细 */
+  dimStyle?: DimStyle;
   /** 拖动过的引出文字：拐点位置（视图坐标），按“视图/标识” */
   calloutAt?: Record<string, { x: number; y: number }>;
 }

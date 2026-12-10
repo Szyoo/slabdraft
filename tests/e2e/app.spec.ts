@@ -157,7 +157,7 @@ test('尺寸端点可选在其他尺寸的尺寸界线上', async ({ page }) => 
   const sheet = page.getByTestId('sheet');
   await page.getByRole('button', { name: '＋尺寸' }).click();
   // 正面视图板宽尺寸的两条尺寸界线（取中段，避开板角吸附点）
-  const ext = sheet.locator('[data-dim="auto:top/outline:0"] line.t');
+  const ext = sheet.locator('[data-dim="auto:top/outline:0"] line.d');
   for (const i of [0, 1]) {
     const b = await ext.nth(i).boundingBox();
     if (!b) throw new Error('找不到尺寸界线');
@@ -179,18 +179,18 @@ test('连成一串的尺寸整串选中并拖动位置', async ({ page }) => {
   const y = t.y + t.height / 2;
   await page.mouse.click(x, y);
   await expect(sheet.locator('.md.sel')).toHaveCount(3);
-  const before = await chain.first().locator('line.t').last().boundingBox();
+  const before = await chain.first().locator('line.d').last().boundingBox();
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 20, { steps: 5 });
   await page.mouse.move(x, y + 40, { steps: 5 });
   await page.mouse.up();
   await expect
-    .poll(async () => (await chain.first().locator('line.t').last().boundingBox())?.y ?? 0)
+    .poll(async () => (await chain.first().locator('line.d').last().boundingBox())?.y ?? 0)
     .toBeGreaterThan((before?.y ?? 0) + 10);
   // 三段仍在同一条线上
   const ys = await Promise.all(
-    [0, 1, 2].map(async (i) => (await chain.nth(i).locator('line.t').last().boundingBox())?.y),
+    [0, 1, 2].map(async (i) => (await chain.nth(i).locator('line.d').last().boundingBox())?.y),
   );
   expect(new Set(ys.map((v) => Math.round(v ?? 0))).size).toBe(1);
 });

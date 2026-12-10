@@ -1,4 +1,5 @@
 import { fmt } from '../geometry/path';
+import type { DimStyle } from '../model/types';
 
 /** 线型与字体，单位均为图纸毫米；选择器限定在根节点 .sd 内，内嵌到页面时不影响其他元素 */
 export const SHEET_STYLE = `
@@ -8,6 +9,8 @@ export const SHEET_STYLE = `
 .sd .p{fill:none;stroke:var(--c,#000);stroke-width:.3;stroke-dasharray:3 .6 .5 .6 .5 .6}
 .sd .c{fill:none;stroke:var(--c,#000);stroke-width:.18;stroke-dasharray:6 1.2 1 1.2}
 .sd .t{fill:none;stroke:var(--c,#000);stroke-width:.18}
+.sd .d{fill:none;stroke:#000;stroke-width:.18}
+.sd .da{fill:#000;stroke:none}
 .sd .fr{fill:none;stroke:#000;stroke-width:.7}
 .sd .cut{fill:#fff;stroke:none}
 .sd .ar{fill:#000;stroke:none}
@@ -25,9 +28,36 @@ export const SHEET_STYLE = `
 .sd .v .p{stroke-width:calc(.3px*var(--u));stroke-dasharray:calc(3px*var(--u)) calc(.6px*var(--u)) calc(.5px*var(--u)) calc(.6px*var(--u)) calc(.5px*var(--u)) calc(.6px*var(--u))}
 .sd .v .c{stroke-width:calc(.18px*var(--u));stroke-dasharray:calc(6px*var(--u)) calc(1.2px*var(--u)) calc(1px*var(--u)) calc(1.2px*var(--u))}
 .sd .v .t{stroke-width:calc(.18px*var(--u))}
+.sd .v .d{stroke-width:calc(.18px*var(--u))}
 .sd .v .tx{font-size:calc(3px*var(--u))}
 .sd .v .tl{font-size:calc(4px*var(--u))}
 `;
+
+export const DIM_WIDTHS = [0.13, 0.18, 0.25, 0.35, 0.5];
+
+/** 按尺寸线样式生成覆盖规则；u 为标注缩放倍率，线宽、点划间距随之缩放 */
+export function dimCss(st: DimStyle | undefined, u = 1): string {
+  if (!st) return '';
+  const c = st.color && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(st.color) ? st.color : null;
+  const w = st.width && st.width > 0 && st.width <= 2 ? st.width : 0.18;
+  const n = (v: number) => fmt(v * u);
+  const dash =
+    st.line === 'dashed'
+      ? `${n(Math.max(1.5, w * 8))} ${n(Math.max(0.8, w * 4))}`
+      : st.line === 'dotted'
+        ? `${n(Math.max(0.3, w))} ${n(Math.max(0.6, w * 3))}`
+        : '';
+  const line = [
+    c ? `stroke:${c}` : '',
+    `stroke-width:${n(w)}px`,
+    dash ? `stroke-dasharray:${dash}` : '',
+  ]
+    .filter(Boolean)
+    .join(';');
+  let css = `.sd .v .d{${line}}`;
+  if (c) css += `.sd .v .da,.sd .v .dt{fill:${c}}`;
+  return css;
+}
 
 export function esc(s: string): string {
   return s.replace(

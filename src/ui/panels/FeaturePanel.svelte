@@ -19,6 +19,7 @@ import { outlineSize } from '../../geometry/outline';
 import type { Board } from '../../model/document';
 import type { Face, Side } from '../../model/types';
 import { referenceIssues } from '../../views/interference';
+import { LINE_COLORS } from '../colors';
 import Num from '../Num.svelte';
 
 interface Props {
@@ -141,16 +142,6 @@ function toggleArray(f: Feature, on: boolean) {
 function setEdge(f: Feature, v: string) {
   f.edge = v === 'inside' ? undefined : (v as Side);
 }
-
-/** 线条颜色常用色，黑色即默认 */
-const LINE_COLORS: Array<[string, string]> = [
-  ['#000000', '黑（默认）'],
-  ['#dc2626', '红'],
-  ['#2563eb', '蓝'],
-  ['#16a34a', '绿'],
-  ['#ea580c', '橙'],
-  ['#9333ea', '紫'],
-];
 
 /** 恢复部件的自带尺寸，连同图上单独删掉的 */
 function showDims(f: Feature) {

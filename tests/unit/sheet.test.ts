@@ -333,7 +333,7 @@ describe('连续尺寸', () => {
     const svg = renderSheet(doc).svg;
     const ys = ['a', 'b'].map((id) => {
       const g = svg.match(new RegExp(`data-dim="${id}"[^>]*>(.*?)</g>`))?.[1] ?? '';
-      return g.match(/<line class="t" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1];
+      return g.match(/<line class="d" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1];
     });
     expect(ys[0]).toBeDefined();
     expect(ys[0]).toBe(ys[1]);
@@ -476,7 +476,7 @@ describe('贴着对象的尺寸', () => {
       (id) =>
         svg
           .match(new RegExp(`data-dim="${id}"[^>]*>(.*?)</g>`))?.[1]
-          ?.match(/<line class="t" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1],
+          ?.match(/<line class="d" x1="[^"]+" y1="([^"]+)" x2="[^"]+" y2="\1"/)?.[1],
     );
     expect(ys[0]).toBeDefined();
     expect(ys[0]).toBe(ys[1]);

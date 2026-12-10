@@ -1,9 +1,11 @@
 <script lang="ts">
 import { formatMm } from '../../dimension';
 import type { Board } from '../../model/document';
-import type { ManualDimension } from '../../model/types';
+import type { DimStyle, ManualDimension } from '../../model/types';
+import { DIM_WIDTHS } from '../../sheet/svg';
 import { buildPlan } from '../../views/plan';
 import { manualValue, resolveManual, targetMap } from '../../views/snaps';
+import { LINE_COLORS } from '../colors';
 
 let { doc = $bindable(), measuring = $bindable(false) }: { doc: Board; measuring: boolean } =
   $props();
@@ -13,6 +15,15 @@ const plans = $derived({ top: buildPlan(doc, 'top'), bottom: buildPlan(doc, 'bot
 function resolved(md: ManualDimension) {
   const face = md.view === 'bottom' ? 'bottom' : 'top';
   return plans[face].manual[md.id] ?? resolveManual(md, targetMap(doc, face));
+}
+
+/** 改尺寸线样式；都回到默认时去掉整项 */
+function setStyle(patch: Partial<DimStyle>) {
+  const next: DimStyle = { ...doc.dimStyle, ...patch };
+  if (!next.line || next.line === 'solid') delete next.line;
+  if (!next.color || next.color === '#000000') delete next.color;
+  if (!next.width || next.width === 0.18) delete next.width;
+  doc.dimStyle = Object.keys(next).length > 0 ? next : undefined;
 }
 
 function remove(id: string) {
@@ -28,6 +39,50 @@ function remove(id: string) {
       onclick={() => (measuring = !measuring)}
       aria-pressed={measuring}>{measuring ? '结束添加' : '＋ 在图上添加'}</button
     >
+  </div>
+  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-600" data-testid="dim-style">
+    <span title="所有尺寸线、尺寸界线和引出线统一的样式">尺寸线</span>
+    <select
+      class="input px-1 py-0.5 text-xs"
+      aria-label="尺寸线线型"
+      value={doc.dimStyle?.line ?? 'solid'}
+      onchange={(e) => setStyle({ line: e.currentTarget.value as DimStyle['line'] })}
+    >
+      <option value="solid">实线</option>
+      <option value="dashed">虚线</option>
+      <option value="dotted">点线</option>
+    </select>
+    <select
+      class="input px-1 py-0.5 text-xs"
+      aria-label="尺寸线粗细"
+      value={doc.dimStyle?.width ?? 0.18}
+      onchange={(e) => setStyle({ width: Number(e.currentTarget.value) })}
+    >
+      {#each DIM_WIDTHS as w (w)}
+        <option value={w}>{w} mm{w === 0.18 ? '（默认）' : ''}</option>
+      {/each}
+    </select>
+    <span class="flex items-center gap-1">
+      {#each LINE_COLORS as [c, name] (c)}
+        <button
+          class="h-4 w-4 rounded-full border {(doc.dimStyle?.color ?? '#000000') === c
+            ? 'ring-2 ring-sky-500 ring-offset-1'
+            : 'border-stone-300'}"
+          style="background: {c}"
+          title={name}
+          aria-label="尺寸线颜色 {name}"
+          onclick={() => setStyle({ color: c })}
+        ></button>
+      {/each}
+      <input
+        type="color"
+        class="h-5 w-7 cursor-pointer rounded border border-stone-300 bg-white p-0"
+        aria-label="自定义尺寸线颜色"
+        title="自定义颜色"
+        value={doc.dimStyle?.color ?? '#000000'}
+        oninput={(e) => setStyle({ color: e.currentTarget.value })}
+      />
+    </span>
   </div>
   {#if (doc.hiddenDims?.length ?? 0) > 0}
     <div class="flex items-center gap-2 text-xs text-stone-500">

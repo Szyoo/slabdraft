@@ -3,6 +3,7 @@ import { createFeature } from '../../src/features';
 import { outlineSize } from '../../src/geometry/outline';
 import { createBoard } from '../../src/model/document';
 import { renderSheet } from '../../src/sheet';
+import { dimCss } from '../../src/sheet/svg';
 import { buildPlan } from '../../src/views/plan';
 
 function withHole() {
@@ -133,5 +134,28 @@ describe('拖动引出文字', () => {
     expect(Number(g?.[1])).toBeCloseTo((v?.ox ?? 0) + 1500 * (v?.k ?? 0));
     // 反面的位置另记
     expect(buildPlan(doc, 'bottom').callouts[0]?.at).toBeUndefined();
+  });
+});
+
+describe('尺寸线样式', () => {
+  it('不设时不加覆盖规则，尺寸线、箭头、文字用各自的类名', () => {
+    const doc = createBoard();
+    const svg = renderSheet(doc).svg;
+    expect(svg.split('.sd .v .d{')).toHaveLength(2);
+    expect(svg).toContain('<line class="d"');
+    expect(svg).toContain('class="da"');
+    expect(svg).toContain('class="tx dt"');
+  });
+
+  it('统一设线型、颜色、粗细，随标注倍率缩放', () => {
+    expect(dimCss({ line: 'dashed', color: '#2563eb', width: 0.25 }, 1)).toBe(
+      '.sd .v .d{stroke:#2563eb;stroke-width:0.25px;stroke-dasharray:2 1}.sd .v .da,.sd .v .dt{fill:#2563eb}',
+    );
+    expect(dimCss({ width: 0.5 }, 0.5)).toBe('.sd .v .d{stroke-width:0.25px}');
+    // 不合法的颜色不写进样式
+    expect(dimCss({ color: 'red;}x{' })).not.toContain('red');
+    const doc = createBoard();
+    doc.dimStyle = { line: 'dotted', color: '#dc2626' };
+    expect(renderSheet(doc).svg).toContain('.sd .v .da,.sd .v .dt{fill:#dc2626}');
   });
 });

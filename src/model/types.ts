@@ -104,6 +104,13 @@ export interface ManualDimension {
   text?: string;
 }
 
+/** 尺寸线统一样式：线型、颜色、粗细（图纸毫米） */
+export interface DimStyle {
+  line?: 'solid' | 'dashed' | 'dotted';
+  color?: string;
+  width?: number;
+}
+
 export interface TitleBlock {
   name: string;
   material: string;

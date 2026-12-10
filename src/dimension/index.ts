@@ -137,7 +137,7 @@ function arrow(svg: SvgBuilder, tip: Point, dx: number, dy: number, u = 1) {
   const by = tip.y - dy * L;
   svg.path(
     `M${fmt(tip.x)} ${fmt(tip.y)}L${fmt(bx - dy * W)} ${fmt(by + dx * W)}L${fmt(bx + dy * W)} ${fmt(by - dx * W)}Z`,
-    'ar',
+    'da',
   );
 }
 
@@ -313,7 +313,7 @@ export function drawDim(
   obs: Obstacles = { boxes: [], segs: [] },
 ): Box {
   const g = dimGeometry(f, d);
-  for (const [p, q] of g.segs) svg.line(p.x, p.y, q.x, q.y, 't');
+  for (const [p, q] of g.segs) svg.line(p.x, p.y, q.x, q.y, 'd');
   const text = d.text ?? formatMm(dimValue(d));
   const u = f.u ?? 1;
   const tw = textWidth(text, 3 * u);
@@ -359,8 +359,8 @@ export function drawDim(
     q: boxOf(along[0] ?? 0, false),
   };
   const base = inner ? at + 3.2 * u : at - 0.8 * u;
-  if (d.axis === 'x') svg.text(c, base, text, 'tx', 'middle');
-  else svg.text(base, c, text, 'tx', 'middle', -90);
+  if (d.axis === 'x') svg.text(c, base, text, 'tx dt', 'middle');
+  else svg.text(base, c, text, 'tx dt', 'middle', -90);
   if (d.axis === 'x') {
     arrow(svg, { x: g.lo, y: at }, -1, 0, u);
     arrow(svg, { x: g.hi, y: at }, 1, 0, u);
@@ -382,10 +382,16 @@ export function drawLeader(
 ) {
   const toRight = elbow.x >= anchor.x;
   const end = { x: elbow.x + (toRight ? width : -width), y: elbow.y };
-  svg.line(anchor.x, anchor.y, elbow.x, elbow.y, 't');
-  svg.line(elbow.x, elbow.y, end.x, end.y, 't');
+  svg.line(anchor.x, anchor.y, elbow.x, elbow.y, 'd');
+  svg.line(elbow.x, elbow.y, end.x, end.y, 'd');
   // 起点画小箭头指向特征轮廓（不用圆点，免得看成孔）
   const len = Math.hypot(anchor.x - elbow.x, anchor.y - elbow.y) || 1;
   arrow(svg, anchor, (anchor.x - elbow.x) / len, (anchor.y - elbow.y) / len, u);
-  svg.text(toRight ? elbow.x + 0.5 * u : end.x + 0.5 * u, elbow.y - 0.8 * u, text, 'tx', 'start');
+  svg.text(
+    toRight ? elbow.x + 0.5 * u : end.x + 0.5 * u,
+    elbow.y - 0.8 * u,
+    text,
+    'tx dt',
+    'start',
+  );
 }

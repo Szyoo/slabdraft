@@ -5,7 +5,7 @@ import type { Board } from '../model/document';
 import type { EdgeProfile, Side, TitleBlock } from '../model/types';
 import { buildPlan, drawPlan, type PlanFace, type PlanView, viewMargin } from '../views/plan';
 import type { SnapGeom } from '../views/snaps';
-import { esc, SHEET_STYLE, SvgBuilder, textWidth } from './svg';
+import { dimCss, esc, SHEET_STYLE, SvgBuilder, textWidth } from './svg';
 
 export const PAPER: Record<TitleBlock['paper'], { width: number; height: number }> = {
   A4: { width: 297, height: 210 },
@@ -268,7 +268,7 @@ export function renderSheet(doc: Board, annotationScale = 1): SheetResult {
   const out =
     `<svg xmlns="http://www.w3.org/2000/svg" class="sd" width="${paper.width}mm" height="${paper.height}mm" viewBox="0 0 ${paper.width} ${paper.height}">` +
     `<title>${esc(doc.title.name || 'SlabDraft')}</title>` +
-    `<style>${SHEET_STYLE}</style>${defs}` +
+    `<style>${SHEET_STYLE}${dimCss(doc.dimStyle, u)}</style>${defs}` +
     `<rect x="0" y="0" width="${paper.width}" height="${paper.height}" fill="#fff"/>` +
     `${svg.toString()}</svg>`;
   return { svg: out, snaps, views: sheetViews, scale, paper };

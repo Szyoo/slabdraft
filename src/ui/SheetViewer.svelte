@@ -519,22 +519,22 @@ function onPointerUp(e: PointerEvent) {
 .sheet :global(.co) {
   cursor: move;
 }
-.sheet :global(.co:hover .t),
-.sheet :global(.co.sel .t) {
+.sheet :global(.co:hover .d),
+.sheet :global(.co.sel .d) {
   stroke: #0284c7;
 }
 .sheet :global(.co:hover text),
 .sheet :global(.co.sel text),
-.sheet :global(.co:hover .ar),
-.sheet :global(.co.sel .ar) {
+.sheet :global(.co:hover .da),
+.sheet :global(.co.sel .da) {
   fill: #0284c7;
 }
-.sheet :global(.md:hover .t),
-.sheet :global(.md.sel .t) {
+.sheet :global(.md:hover .d),
+.sheet :global(.md.sel .d) {
   stroke: #0284c7;
 }
-.sheet :global(.md:hover .ar),
-.sheet :global(.md.sel .ar),
+.sheet :global(.md:hover .da),
+.sheet :global(.md.sel .da),
 .sheet :global(.md:hover text),
 .sheet :global(.md.sel text) {
   fill: #0284c7;
