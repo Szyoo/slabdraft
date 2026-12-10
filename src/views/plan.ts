@@ -195,6 +195,7 @@ export function visibleIn(f: Feature, face: PlanFace): boolean {
 /** 特征的尺寸是否标在该视图：贯穿特征只标在正面，桌腿标在反面 */
 function dimensionedIn(f: Feature, face: PlanFace): boolean {
   if (f.kind === 'liftFrame') return face === 'bottom';
+  if (f.kind === 'reference') return f.face === face || f.face === 'through';
   // 贯穿的正反面视图都标注
   return f.face === face || f.face === 'through';
 }
@@ -447,7 +448,10 @@ export function buildPlan(doc: Board, face: PlanFace): PlanView {
       }
     }
     const anchor = first.anchor;
-    callouts.push({ anchor, text: featureCallout(f), dir: anchor.x > W * 0.75 ? -1 : 1 });
+    // 参考物的引出文字带上名称，一眼看出是什么东西
+    const text =
+      f.kind === 'reference' ? `${f.label || '参考物'} ${featureCallout(f)}` : featureCallout(f);
+    callouts.push({ anchor, text, dir: anchor.x > W * 0.75 ? -1 : 1 });
     // 清空了这个部件的尺寸：去掉刚加的尺寸，桌沿开口也不进连续尺寸
     if (f.hideDims) {
       dims.length = keyFrom;
@@ -710,6 +714,8 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): Sna
   const inner = new SvgBuilder();
   for (const df of view.features) {
     const f = df.feature;
+    // 参考物另画，不裁到板内：伸出板边也要看得到
+    if (f.kind === 'reference') continue;
     const cls = df.visible ? 'f' : 'h';
     const fg = new SvgBuilder();
     for (const inst of df.instances) {
@@ -730,6 +736,14 @@ export function drawPlan(svg: SvgBuilder, view: PlanView, frame: ViewFrame): Sna
     inner.group(fg, colorAttr(f));
   }
   svg.group(inner, `clip-path="url(#${clipId})"`);
+
+  // 参考物：双点划线画出占地范围
+  for (const df of view.features) {
+    if (df.feature.kind !== 'reference') continue;
+    const rg = new SvgBuilder();
+    for (const inst of df.instances) rg.path(d(inst.shape), 'p');
+    svg.group(rg, colorAttr(df.feature));
+  }
 
   // 圆孔中心线
   for (const df of view.features) {

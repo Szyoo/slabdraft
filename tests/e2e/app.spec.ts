@@ -237,3 +237,13 @@ test('连接同步服务器后，本机改动上传，服务器上被别处改�
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByLabel('名称').first()).toHaveValue('来自另一台');
 });
+
+test('加参考物，画出占地范围并提示与圆孔重叠', async ({ page }) => {
+  await page.getByRole('button', { name: '＋圆孔' }).click();
+  await page.getByRole('button', { name: '＋参考物' }).click();
+  await page.getByPlaceholder('参考物').fill('显示器底座');
+  await expect(page.getByTestId('sheet').locator('svg')).toContainText('显示器底座 参考 300×220');
+  await page.getByLabel('参考物形状').selectOption('polygon');
+  await expect(page.getByLabel('删除第 4 个点')).toBeVisible();
+  await expect(page.getByTestId('ref-issues')).toBeVisible();
+});

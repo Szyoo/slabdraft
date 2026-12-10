@@ -6,8 +6,9 @@ import type { ManualDimension } from '../model/types';
 
 export type PlanFace = 'top' | 'bottom';
 
-/** 特征是否画在该视图：升降桌架、加强筋装在板底，只画在反面视图 */
+/** 特征是否画在该视图：升降桌架、加强筋装在板底，只画在反面视图；参考物只画在所在面 */
 export function drawnIn(f: Feature, face: PlanFace): boolean {
+  if (f.kind === 'reference') return f.face === face || f.face === 'through';
   return (f.kind !== 'liftFrame' && f.kind !== 'batten') || face === 'bottom';
 }
 

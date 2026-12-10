@@ -69,6 +69,21 @@ export interface LiftFrameParams {
 }
 export type LiftFrameFeature = FeatureBase<'liftFrame', LiftFrameParams>;
 
+/**
+ * 参考物：不加工，只把放在板上（或装在板下）的东西的占地范围画出来，
+ * 比如显示器支架底座，用来看会不会和开孔、开槽、桌架互相干涉。
+ * 以定位点为中心；自定义形状的顶点坐标相对定位点（x 向右、y 向后），随转角一起转。
+ */
+export interface ReferenceParams {
+  shape: 'rect' | 'circle' | 'polygon';
+  width: Mm;
+  height: Mm;
+  cornerRadius: Mm;
+  diameter: Mm;
+  points: Array<{ x: Mm; y: Mm }>;
+}
+export type ReferenceFeature = FeatureBase<'reference', ReferenceParams>;
+
 export type Feature =
   | HoleFeature
   | SlotFeature
@@ -76,7 +91,8 @@ export type Feature =
   | TrapezoidFeature
   | ChannelFeature
   | BattenFeature
-  | LiftFrameFeature;
+  | LiftFrameFeature
+  | ReferenceFeature;
 export type FeatureKind = Feature['kind'];
 
 /** 可以开在桌沿的特征 */

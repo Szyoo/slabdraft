@@ -12,11 +12,13 @@ import {
   liftFrameIssues,
   newId,
   placementAxes,
+  referenceBox,
   resolvePlacement,
 } from '../../features';
 import { outlineSize } from '../../geometry/outline';
 import type { Board } from '../../model/document';
 import type { Face, Side } from '../../model/types';
+import { referenceIssues } from '../../views/interference';
 import Num from '../Num.svelte';
 
 interface Props {
@@ -70,6 +72,7 @@ function applyPreset(f: Feature, name: string) {
 const GROUPS: Array<{ title: string; kinds: FeatureKind[] }> = [
   { title: '开孔开槽', kinds: ['hole', 'slot', 'rectCut', 'trapezoid', 'channel'] },
   { title: '底面结构', kinds: ['batten', 'liftFrame'] },
+  { title: '参考', kinds: ['reference'] },
 ];
 const FACES: Array<[Face, string]> = [
   ['through', '贯穿'],
@@ -104,6 +107,31 @@ function duplicate(i: number) {
   copy.placement.x.offset += 50;
   doc.features.splice(i + 1, 0, copy);
   selected = copy.id;
+}
+
+/** 换成自定义形状时，用当前形状的外框作为起始顶点 */
+function setRefShape(f: Feature, shape: 'rect' | 'circle' | 'polygon') {
+  if (f.kind !== 'reference') return;
+  if (shape === 'polygon' && f.params.shape !== 'polygon') {
+    const b = referenceBox(f.params);
+    f.params.points = [
+      { x: b.x0, y: b.y0 },
+      { x: b.x1, y: b.y0 },
+      { x: b.x1, y: b.y1 },
+      { x: b.x0, y: b.y1 },
+    ];
+  }
+  f.params.shape = shape;
+}
+
+/** 在第 i 个顶点后面插一个点（取它和下一个顶点的中点） */
+function insertPoint(f: Feature, i: number) {
+  if (f.kind !== 'reference') return;
+  const ps = f.params.points;
+  const a = ps[i];
+  const b = ps[(i + 1) % ps.length];
+  if (!a || !b) return;
+  ps.splice(i + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 }
 
 function toggleArray(f: Feature, on: boolean) {
@@ -142,7 +170,7 @@ function setNear(f: Feature, on: boolean) {
 </script>
 
 <section class="panel">
-  <h2 class="panel-title">开槽、开孔与底面结构</h2>
+  <h2 class="panel-title">开槽、开孔、底面结构与参考物</h2>
   {#each GROUPS as g (g.title)}
     <div class="mb-1.5 flex flex-wrap items-center gap-1">
       <span class="w-14 shrink-0 text-xs text-stone-500">{g.title}</span>
@@ -187,7 +215,15 @@ function setNear(f: Feature, on: boolean) {
           <span class="field-label">名称</span>
           <input class="input" bind:value={f.label} placeholder={FEATURE_LABEL[f.kind]} />
         </label>
-        {#if f.kind !== 'liftFrame' && f.kind !== 'batten'}
+        {#if f.kind === 'reference'}
+          <label class="field">
+            <span class="field-label">放在</span>
+            <select class="input" bind:value={f.face}>
+              <option value="top">正面（桌面上）</option>
+              <option value="bottom">反面（桌板下）</option>
+            </select>
+          </label>
+        {:else if f.kind !== 'liftFrame' && f.kind !== 'batten'}
           <label class="field">
             <span class="field-label">所在面</span>
             <select class="input" bind:value={f.face}>
@@ -282,7 +318,7 @@ function setNear(f: Feature, on: boolean) {
         </label>
       {/if}
 
-      {#if f.face !== 'through' && f.kind !== 'batten' && f.kind !== 'liftFrame'}
+      {#if f.face !== 'through' && f.kind !== 'batten' && f.kind !== 'liftFrame' && f.kind !== 'reference'}
         <Num
           label="深度"
           bind:value={() => f.depth ?? 0, (v) => (f.depth = v)}
@@ -365,6 +401,86 @@ function setNear(f: Feature, on: boolean) {
           <input type="checkbox" bind:checked={f.params.symmetric} />
           左右对称各一条（改一条两条同步）
         </label>
+      {:else if f.kind === 'reference'}
+        {@const issues = referenceIssues(doc, f)}
+        <label class="field">
+          <span class="field-label">形状</span>
+          <select
+            class="input"
+            aria-label="参考物形状"
+            value={f.params.shape}
+            onchange={(e) => setRefShape(f, e.currentTarget.value as 'rect' | 'circle' | 'polygon')}
+          >
+            <option value="rect">矩形</option>
+            <option value="circle">圆形</option>
+            <option value="polygon">自定义形状（按顶点）</option>
+          </select>
+        </label>
+        {#if f.params.shape === 'rect'}
+          <div class="grid grid-cols-3 gap-2">
+            <Num label="宽（左右）" bind:value={f.params.width} min={1} />
+            <Num label="深（前后）" bind:value={f.params.height} min={1} />
+            <Num label="圆角 R" bind:value={f.params.cornerRadius} min={0} />
+          </div>
+        {:else if f.params.shape === 'circle'}
+          <Num label="直径 Ø" bind:value={f.params.diameter} min={1} />
+        {:else}
+          <span class="field-label"
+            >顶点（相对定位点：x 向右为正，y 向后为正；按顺序连成一圈）</span
+          >
+          <div class="flex flex-col gap-1">
+            {#each f.params.points as _, j (j)}
+              <div class="grid grid-cols-[1.5rem_1fr_1fr_auto] items-end gap-1">
+                <span class="mb-1.5 text-xs text-stone-500">{j + 1}</span>
+                <Num
+                  label="x"
+                  bind:value={
+                    () => f.params.points[j]?.x ?? 0,
+                    (v) => {
+                      const q = f.params.points[j];
+                      if (q) q.x = v;
+                    }
+                  }
+                />
+                <Num
+                  label="y"
+                  bind:value={
+                    () => f.params.points[j]?.y ?? 0,
+                    (v) => {
+                      const q = f.params.points[j];
+                      if (q) q.y = v;
+                    }
+                  }
+                />
+                <div class="mb-0.5 flex gap-0.5">
+                  <button
+                    class="btn px-1 py-0.5 text-xs"
+                    title="在这个点后面加一个点"
+                    aria-label="在第 {j + 1} 个点后加点"
+                    onclick={() => insertPoint(f, j)}>＋</button
+                  >
+                  <button
+                    class="btn px-1 py-0.5 text-xs"
+                    title="删除这个点"
+                    aria-label="删除第 {j + 1} 个点"
+                    disabled={f.params.points.length <= 3}
+                    onclick={() => f.params.points.splice(j, 1)}>✕</button
+                  >
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        {#if issues.length > 0}
+          <ul class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800" data-testid="ref-issues">
+            {#each issues as msg (msg)}<li>⚠ {msg}</li>{/each}
+          </ul>
+        {:else}
+          <p class="text-xs text-emerald-700" data-testid="ref-issues">✓ 没有和同一面的部件重叠</p>
+        {/if}
+        <p class="text-xs text-stone-400">
+          参考物不加工，只用双点划线画出占地范围，伸出板边也照画。定位是形状的中心（自定义形状是顶点的原点）。
+        </p>
       {:else if f.kind === 'liftFrame'}
         {@const issues = liftFrameIssues(f.params, outlineSize(doc))}
         <div class="flex flex-wrap items-center gap-1.5">
@@ -488,7 +604,7 @@ function setNear(f: Feature, on: boolean) {
           </div>
         {/if}
       {/each}
-      {#if !edge && (f.kind === 'slot' || f.kind === 'rectCut' || f.kind === 'trapezoid' || f.kind === 'channel')}
+      {#if !edge && (f.kind === 'slot' || f.kind === 'rectCut' || f.kind === 'trapezoid' || f.kind === 'channel' || (f.kind === 'reference' && f.params.shape !== 'circle'))}
         <Num label="旋转" unit="°" bind:value={f.placement.rotation} step={15} />
       {/if}
 

@@ -14,7 +14,7 @@ import {
 } from '../geometry/path';
 import type { Mm, Placement, Side } from '../model/types';
 import { defaultLiftFrame, liftFrameLayout } from './liftFrame';
-import { EDGE_CAPABLE, type Feature, type FeatureKind } from './types';
+import { EDGE_CAPABLE, type Feature, type FeatureKind, type ReferenceParams } from './types';
 
 /** 桌沿特征向板外多切出的余量，保证板边被完全切断 */
 const EDGE_OVERSHOOT = 2;
@@ -152,7 +152,32 @@ export function localShape(f: Feature): Path {
     case 'liftFrame':
       // 按自身布局单独生成，见 featureInstances
       return [];
+    case 'reference':
+      return referenceShape(f.params);
   }
+}
+
+function referenceShape(r: ReferenceParams): Path {
+  if (r.shape === 'circle') return circle(r.diameter / 2);
+  if (r.shape === 'polygon') return r.points.length >= 3 ? polyline(r.points, true) : [];
+  return roundedRect(r.width, r.height, Math.min(r.cornerRadius, r.width / 2, r.height / 2));
+}
+
+/** 参考物的外接尺寸（局部坐标，未旋转） */
+export function referenceBox(p: ReferenceParams): {
+  x0: Mm;
+  x1: Mm;
+  y0: Mm;
+  y1: Mm;
+} {
+  if (p.shape === 'polygon' && p.points.length > 0) {
+    const xs = p.points.map((q) => q.x);
+    const ys = p.points.map((q) => q.y);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  }
+  const w = p.shape === 'circle' ? p.diameter : p.width;
+  const h = p.shape === 'circle' ? p.diameter : p.height;
+  return { x0: -w / 2, x1: w / 2, y0: -h / 2, y1: h / 2 };
 }
 
 export function rotationOf(f: Feature): number {
@@ -190,6 +215,19 @@ function leaderAnchorLocal(f: Feature): Point {
       return { x: 0, y: f.params.beam ? f.params.beamWidth / 2 : 0 };
     case 'batten':
       return { x: f.params.length / 4, y: f.params.width / 2 };
+    case 'reference': {
+      if (f.params.shape === 'circle') {
+        const r = f.params.diameter / 2;
+        return { x: r * Math.SQRT1_2, y: r * Math.SQRT1_2 };
+      }
+      const b = referenceBox(f.params);
+      if (f.params.shape === 'polygon') {
+        // 取最靠后的一个顶点
+        const top = f.params.points.reduce((a, q) => (q.y > a.y ? q : a), { x: 0, y: b.y0 });
+        return top;
+      }
+      return { x: b.x1 / 2, y: b.y1 };
+    }
   }
 }
 
@@ -314,6 +352,7 @@ export const FEATURE_LABEL: Record<FeatureKind, string> = {
   channel: '线槽',
   batten: '加强筋',
   liftFrame: '升降桌架',
+  reference: '参考物',
 };
 
 const SIDE_TEXT: Record<Side, string> = { front: '前', back: '后', left: '左', right: '右' };
@@ -353,10 +392,21 @@ export function featureCallout(f: Feature): string {
     case 'liftFrame':
       s = `升降桌架 支架${f.params.bracketLength}×${f.params.bracketWidth}`;
       break;
+    case 'reference': {
+      const p = f.params;
+      s =
+        p.shape === 'circle'
+          ? `Ø${p.diameter}`
+          : p.shape === 'rect'
+            ? `${p.width}×${p.height}${p.cornerRadius > 0 ? ` R${p.cornerRadius}` : ''}`
+            : `自定义形状 ${p.points.length} 个顶点`;
+      s = `参考 ${s}`;
+      break;
+    }
   }
   const n = instanceCount(f);
   if (n > 1) s = `${n}×${s}`;
-  if (f.kind === 'liftFrame' || f.kind === 'batten') return s;
+  if (f.kind === 'liftFrame' || f.kind === 'batten' || f.kind === 'reference') return s;
   if (f.face === 'through') s += ' 通';
   else s += ` 深${f.depth ?? 0}`;
   return s;
@@ -432,5 +482,28 @@ export function createFeature(kind: FeatureKind, size: Size): Feature {
       };
     case 'liftFrame':
       return { ...base, kind, face: 'bottom', depth: 15, params: defaultLiftFrame(size) };
+    case 'reference':
+      return {
+        ...base,
+        kind,
+        face: 'top',
+        // 参考物不用加工，默认不标尺寸，需要时在面板里恢复
+        hideDims: true,
+        color: '#2563eb',
+        placement: { ...centered, y: { from: 'back', offset: 150 } },
+        params: {
+          shape: 'rect',
+          width: 300,
+          height: 220,
+          cornerRadius: 10,
+          diameter: 250,
+          points: [
+            { x: -150, y: -110 },
+            { x: 150, y: -110 },
+            { x: 150, y: 110 },
+            { x: -150, y: 110 },
+          ],
+        },
+      };
   }
 }
