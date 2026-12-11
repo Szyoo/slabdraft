@@ -123,6 +123,11 @@ function normalizeBoard(d: Record<string, unknown>): Board {
   const features = (d.features as Array<Record<string, unknown>>).map((f) => {
     if (f?.kind === 'liftFrame') return { ...f, params: upgradeLiftFrame(f.params, size) };
     if (f?.kind === 'dovetail') return dovetailToBatten(f, size);
+    // 曾因面板没切换过来，参考物上误写了沉头参数
+    if (f?.kind === 'reference' && (f.params as Record<string, unknown>)?.countersink) {
+      const { countersink: _, ...params } = f.params as Record<string, unknown>;
+      return { ...f, params };
+    }
     if (f?.kind === 'batten') {
       return { ...f, params: { symmetric: false, ...(f.params as object) } };
     }

@@ -89,3 +89,20 @@ describe('参考物', () => {
     expect(shape?.filter((s) => s.k !== 'Z')).toHaveLength(3);
   });
 });
+
+describe('同名部件的重叠提示', () => {
+  it('合成一条写明几个，不出现重复的提示', () => {
+    const { doc, size, ref } = setup();
+    for (let i = 0; i < 2; i++) {
+      const other = createFeature('reference', size);
+      other.placement = structuredClone(ref.placement);
+      other.placement.x.offset = 40 * (i + 1);
+      other.hidden = true;
+      doc.features.push(other);
+    }
+    doc.features.push(ref);
+    const issues = referenceIssues(doc, ref);
+    expect(issues).toEqual(['与 2 个「参考物」重叠（已隐藏）']);
+    expect(new Set(issues).size).toBe(issues.length);
+  });
+});

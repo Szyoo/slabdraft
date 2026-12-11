@@ -284,3 +284,18 @@ test('连续尺寸拆出点中的一道，引出文字可拖动，部件可隐�
   await page.getByRole('button', { name: /^显示「/ }).click();
   await expect(sheet.locator('[data-callout^="top/"]')).toHaveCount(1);
 });
+
+test('同名参考物重叠时，从圆孔切到参考物，面板完整切换', async ({ page }) => {
+  await page.getByRole('button', { name: '＋圆孔' }).click();
+  await page.getByText('沉头', { exact: true }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '＋参考物' }).click();
+  await page.getByRole('spinbutton', { name: /宽/ }).last().fill('340');
+  await expect(page.getByTestId('ref-issues')).toContainText('与 2 个「参考物」重叠');
+  const items = page.locator('ul.my-2 li > button:first-child');
+  await items.nth(0).click();
+  await expect(page.getByText('孔径 Ø')).toBeVisible();
+  await items.nth(3).click();
+  await expect(page.getByLabel('参考物形状')).toBeVisible();
+  await expect(page.getByText('孔径 Ø')).toHaveCount(0);
+  await expect(page.getByPlaceholder('参考物')).toBeVisible();
+});

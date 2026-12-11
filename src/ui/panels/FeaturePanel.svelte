@@ -479,7 +479,7 @@ function setNear(f: Feature, on: boolean) {
         {/if}
         {#if issues.length > 0}
           <ul class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800" data-testid="ref-issues">
-            {#each issues as msg (msg)}<li>⚠ {msg}</li>{/each}
+            {#each issues as msg, j (j)}<li>⚠ {msg}</li>{/each}
           </ul>
         {:else}
           <p class="text-xs text-emerald-700" data-testid="ref-issues">✓ 没有和同一面的部件重叠</p>
@@ -573,7 +573,7 @@ function setNear(f: Feature, on: boolean) {
         {/if}
         {#if issues.length > 0}
           <ul class="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
-            {#each issues as msg (msg)}<li>⚠ {msg}</li>{/each}
+            {#each issues as msg, j (j)}<li>⚠ {msg}</li>{/each}
           </ul>
         {/if}
         <p class="text-xs text-stone-400">

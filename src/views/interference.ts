@@ -82,12 +82,16 @@ export function referenceIssues(doc: Board, f: Feature): string[] {
       ) || segs.some((s) => edge.some((t) => crosses(s, t))),
   );
   if (over) out.push('超出板边');
+  // 同名的合成一条，写明几个
+  const hits = new Map<string, number>();
   for (const g of doc.features) {
     if (g.id === f.id || !sameFace(f, g)) continue;
     const theirs = footprints(g, doc);
     if (mine.some((a) => theirs.some((b) => overlaps(a, b)))) {
-      out.push(`与「${g.label || FEATURE_LABEL[g.kind]}」重叠${g.hidden ? '（已隐藏）' : ''}`);
+      const k = `「${g.label || FEATURE_LABEL[g.kind]}」重叠${g.hidden ? '（已隐藏）' : ''}`;
+      hits.set(k, (hits.get(k) ?? 0) + 1);
     }
   }
+  for (const [k, n] of hits) out.push(n > 1 ? `与 ${n} 个${k}` : `与${k}`);
   return out;
 }
